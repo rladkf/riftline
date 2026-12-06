@@ -14,8 +14,9 @@ import { Particles } from './fx.js';
 import { Sfx } from './audio.js';
 import { Save } from './save.js';
 import {
-  COURSE_ID, TIME_LIMIT, START, CHECKPOINTS, FINISH, STATIC, TENTS, RINGS, WATER_Y, DECK_Y,
+  COURSE_ID, START, CHECKPOINTS, FINISH, STATIC, TENTS, RINGS, WATER_Y, DECK_Y,
 } from './course.js';
+import { makeStage, freeRules, CHAPTERS, describeStage, starsFor, STAGE_COUNT, chapterOf } from './stages.js';
 
 window.__riftlineBooted = true;
 const $ = (id) => document.getElementById(id);
@@ -52,6 +53,7 @@ const game = {
   raceTime: 0, nextCp: 0, lastCp: -1, falls: 0, paused: false, quitConfirm: false,
   countdown: 0, lastCountShown: null, attractT: 0, visualT: 0, shake: 0, winner: null, finishTime: null,
   wireHeldAt: -1, result: null, acc: 0, msgTimer: 0, toastTimer: 0, warnTimer: 0, hintTimer: 0,
+  rules: freeRules(), stageSel: 1, chapterIdx: -1, parcelsGot: 0,
 };
 const input = { up: false, down: false, left: false, right: false, jumpPressed: false, wire: false };
 
@@ -85,6 +87,8 @@ async function boot() {
     await new Promise((r) => setTimeout(r, 20));
     world = new World(scene, renderer, colliders, kk);
     world.build();
+    world.onThunder = () => sfx.thunder();
+    setChapter(0, 1);
     setLoading(0.93, '두둥을 깨우는 중…');
     await new Promise((r) => setTimeout(r, 20));
     monster = new Monster(scene);
@@ -140,9 +144,17 @@ function enterMenu(nick) {
   game.state = 'menu'; game.paused = false; game.quitConfirm = false;
   only('menu'); show('hud', false);
   $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show');
+  $('stagePanel').classList.remove('show');
   $('welcomeNick').textContent = game.nick;
   const rec = Save.records(game.nick, COURSE_ID);
   $('bestLine').textContent = rec.length ? `· 노을항 최고 기록 ${fmt(rec[0].time)}` : '· 아직 완주 기록이 없어요';
+  const un = Save.unlockedStage(game.nick);
+  const st = Save.stages(game.nick);
+  const totalStars = Object.values(st).reduce((a, s) => a + (s.stars || 0), 0);
+  $('stageProg').textContent = `다음 도전: STAGE ${un} · ★ ${totalStars}/${STAGE_COUNT * 3}`;
+  game.stageSel = un;
+  setChapter(chapterOf(un), CHAPTERS[chapterOf(un)].amp);
+  world.setParcels([]); world.setBroken([]);
   clearBots();
   player.place(START.x, START.y + 0.5, START.z, START.yaw);
   player.rider.visible = false;
@@ -157,46 +169,121 @@ function renderRecords() {
   const b = Save.badges(game.nick);
   $('badgeLine').textContent = b[COURSE_ID + ':express'] ? '🚚 도전 ‘항구 특급’ 달성!' : '🚚 도전 ‘항구 특급’: 한 번도 물에 빠지지 않고 완주하기 (미달성)';
 }
+// ---------- 스테이지 선택 ----------
+function setChapter(idx, amp) {
+  if (idx === game.chapterIdx && Math.abs(amp - (game.chapterAmp || 0)) < 1e-3) return;
+  game.chapterIdx = idx; game.chapterAmp = amp;
+  world.applyChapter(CHAPTERS[idx], amp);
+}
+function starText(n) { return '★'.repeat(n) + '☆'.repeat(3 - n); }
+function openStages() {
+  $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show');
+  renderStageGrid(); selectStage(game.stageSel);
+  $('stagePanel').classList.add('show');
+}
+function renderStageGrid() {
+  const st = Save.stages(game.nick); const un = Save.unlockedStage(game.nick);
+  const total = Object.values(st).reduce((a, s) => a + (s.stars || 0), 0);
+  $('stageTotal').textContent = `★ ${total} / ${STAGE_COUNT * 3} · 깬 단계 ${Object.values(st).filter((s) => s.stars > 0).length} / ${STAGE_COUNT}`;
+  let html = '';
+  for (let c = 0; c < CHAPTERS.length; c++) {
+    html += `<div class="chap"><h4>${CHAPTERS[c].icon} ${c * 10 + 1}~${c * 10 + 10} · ${CHAPTERS[c].name}</h4><div class="row10">`;
+    for (let n = c * 10 + 1; n <= c * 10 + 10; n++) {
+      const s = st[n]; const locked = n > un;
+      const cls = ['sbtn', n % 5 === 0 ? 'rival' : '', s && s.stars ? 'cleared' : '', locked ? 'locked' : '', n === game.stageSel ? 'sel' : ''].join(' ');
+      html += `<button class="${cls}" data-stage="${n}" title="STAGE ${n}">${locked ? '🔒' : n}<small>${locked ? '' : n % 5 === 0 && !(s && s.stars) ? '🏁' : (s ? starText(s.stars) : '')}</small></button>`;
+    }
+    html += '</div></div>';
+  }
+  $('stageGrid').innerHTML = html;
+  $('stageGrid').querySelectorAll('.sbtn').forEach((b) => b.addEventListener('click', () => {
+    const n = +b.dataset.stage;
+    if (n > Save.unlockedStage(game.nick)) { sfx.warn(); toastMenu(`STAGE ${n - 1}을(를) 먼저 깨야 열려요!`); return; }
+    sfx.click(); selectStage(n);
+  }));
+}
+function toastMenu(text) { const el = $('sbChapter'); const old = el.textContent; el.textContent = '🔒 ' + text; setTimeout(() => { if (el.textContent.startsWith('🔒')) el.textContent = old; }, 1600); }
+function selectStage(n) {
+  game.stageSel = n;
+  const R = makeStage(n); const s = Save.stages(game.nick)[n];
+  $('stageGrid').querySelectorAll('.sbtn').forEach((b) => b.classList.toggle('sel', +b.dataset.stage === n));
+  $('sbChapter').textContent = `${CHAPTERS[R.chapter].icon} ${R.chapterName} · 단계 ${n} / ${STAGE_COUNT}`;
+  $('sbTitle').textContent = `STAGE ${n} — ${R.title}`;
+  $('sbStars').innerHTML = s ? `${starText(s.stars)}<small>최고 기록 ${fmt(s.best)}</small>` : '<small>아직 깨지 않은 단계</small>';
+  $('sbRules').innerHTML = describeStage(R).map((l) => `<li>${l}</li>`).join('');
+  setChapter(R.chapter, R.amp);
+}
+$('btnStage').addEventListener('click', () => { sfx.init(); sfx.click(); openStages(); });
+$('btnStageGo').addEventListener('click', () => { sfx.init(); sfx.click(); startStage(game.stageSel); });
+function startStage(n) { game.stageNo = n; startRace('stage', makeStage(n)); }
+
 $('btnSolo').addEventListener('click', () => { sfx.init(); sfx.click(); startRace('solo'); });
 $('btnVs').addEventListener('click', () => {
   sfx.init(); sfx.click();
   game.botCount = parseInt($('vsCount').value, 10) - 1; game.difficulty = $('vsDiff').value; startRace('vs');
 });
-$('btnRecords').addEventListener('click', () => { sfx.init(); renderRecords(); $('helpPanel').classList.remove('show'); $('recordsPanel').classList.toggle('show'); });
-$('btnHelp').addEventListener('click', () => { sfx.init(); $('recordsPanel').classList.remove('show'); $('helpPanel').classList.toggle('show'); });
+$('btnRecords').addEventListener('click', () => { sfx.init(); renderRecords(); $('helpPanel').classList.remove('show'); $('stagePanel').classList.remove('show'); $('recordsPanel').classList.toggle('show'); });
+$('btnHelp').addEventListener('click', () => { sfx.init(); $('recordsPanel').classList.remove('show'); $('stagePanel').classList.remove('show'); $('helpPanel').classList.toggle('show'); });
 $('btnMute').addEventListener('click', () => { sfx.init(); toggleMute(); });
 $('btnLogout').addEventListener('click', () => { Save.logout(); game.nick = null; enterLogin(); });
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('.panel').classList.remove('show')));
 $('btnResume').addEventListener('click', () => resume());
 $('btnQuit').addEventListener('click', () => quitRace());
-$('btnRetry').addEventListener('click', () => startRace(game.mode));
+$('btnRetry').addEventListener('click', () => retryRace());
 $('btnMenu').addEventListener('click', () => enterMenu());
+$('btnNext').addEventListener('click', () => nextStage());
+$('btnStages').addEventListener('click', () => { enterMenu(); game.stageSel = game.stageNo || game.stageSel; openStages(); });
+function retryRace() { if (game.mode === 'stage') startStage(game.stageNo); else startRace(game.mode); }
+function nextStage() { if (game.mode === 'stage' && game.stageNo < STAGE_COUNT) startStage(game.stageNo + 1); else retryRace(); }
 function toggleMute() { sfx.setMuted(!sfx.muted); $('btnMute').textContent = sfx.muted ? '🔇 소리 꺼짐' : '🔊 소리 켜짐'; toast(sfx.muted ? '소리 끔' : '소리 켬', 1); }
 
 // ---------- 레이스 ----------
 function clearBots() { for (const b of bots) scene.remove(b.rider); bots = []; }
 
-function startRace(mode) {
+function startRace(mode, rules) {
   game.mode = mode;
+  const R = game.rules = rules || freeRules();
+  game.parcelsGot = 0;
   game.state = 'countdown'; game.countdown = 3.5; game.lastCountShown = null;
   game.raceTime = 0; game.nextCp = 0; game.lastCp = -1; game.falls = 0; game.paused = false; game.quitConfirm = false;
   game.winner = null; game.finishTime = null; game.result = null; game.acc = 0; game.wireHeldAt = -1; game.postT = 0; game.shiftTold = false; wireSrc.key = wireSrc.mouse = false; input.wire = false;
   only(null); show('hud', true);
   for (const s of screens) show(s, false);
-  $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show');
+  $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show'); $('stagePanel').classList.remove('show');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-  monster.setSchedule(); monster.first = true; monster.update(0, FIXED); monster.update(0, FIXED);
+  setChapter(R.chapter, R.amp);
+  world.setBroken(R.broken); world.setParcels(R.parcels);
+  monster.setSchedule(R.monster); monster.first = true; monster.update(0, FIXED); monster.update(0, FIXED);
   player.place(START.x, START.y + 0.5, START.z, START.yaw);
   player.falls = 0; player.events.length = 0; player.rider.visible = true;
   clearBots();
   if (mode === 'vs') {
     for (let i = 0; i < game.botCount; i++) bots.push(new Bot(scene, BOT_PROFILES[i], i + (i >= 2 ? 1 : 0), game.difficulty));
+  } else if (R.rival) {
+    for (let i = 0; i < R.rival.count; i++) bots.push(new Bot(scene, BOT_PROFILES[i], i + (i >= 2 ? 1 : 0), R.rival.diff, R.rival.speedMul));
   }
-  $('rankBox').classList.toggle('show', mode === 'vs');
+  const racing = mode === 'vs' || !!R.rival;
+  $('rankBox').classList.toggle('show', racing);
+  $('express').style.display = mode === 'stage' ? 'none' : '';
+  $('stageInfo').classList.toggle('show', mode === 'stage');
+  $('stageLbl').textContent = mode === 'stage' ? `STAGE ${R.stage} · ${CHAPTERS[R.chapter].icon} ${R.chapterName}` : '';
   $('express').classList.remove('fail'); $('express').textContent = '🚚 항구 특급 도전 중 (물에 빠짐 0회)';
+  updateStageInfo();
   buildCpBar(); updatePillar();
   snapCamera();
   sfx.init();
+}
+
+function updateStageInfo() {
+  const R = game.rules; if (game.mode !== 'stage') return;
+  const parts = [];
+  if (R.parcels.length) parts.push(`📦 소포 ${game.parcelsGot}/${R.parcels.length}`);
+  if (R.maxFalls !== Infinity) {
+    const left = R.maxFalls - player.falls;
+    parts.push(R.maxFalls === 0 ? '<span class="bad">🌊 빠지면 실패!</span>' : `<span class="${left <= 0 ? 'bad' : ''}">🌊 남은 기회 ${Math.max(0, left)}</span>`);
+  } else parts.push(`🌊 빠짐 ${player.falls}회`);
+  if (R.rival) parts.push('🏁 1등으로 도착!');
+  $('stageInfo').innerHTML = parts.join(' · ');
 }
 
 function buildCpBar() {
@@ -262,26 +349,68 @@ function doRespawn() {
 
 function finishRace() {
   game.state = 'finished'; game.finishTime = game.raceTime;
-  sfx.finish();
   glowFx.burst(player.pos.x, player.pos.y + 2, player.pos.z, 160, [0xff5a5a, 0xffd24a, 0x4ff3e3, 0x7dff8a, 0xff8ad8], 16, 2.2, 0.6, 9);
+  let place = 1;
+  if (bots.length) place = 1 + bots.filter((b) => b.finishTime !== null && b.finishTime < game.raceTime).length;
+  if (game.mode === 'stage') {
+    const R = game.rules;
+    if (R.rival && place > R.rival.needPlace) { stageFail(`라이벌에게 졌어요 (${place}위)`); return; }
+    sfx.finish();
+    const stars = starsFor(R, game.raceTime, player.falls);
+    const save = Save.setStage(game.nick, R.stage, game.raceTime, stars);
+    centerMsg(`🎉 STAGE ${R.stage} 클리어!`, 2.2);
+    setTimeout(() => showResult({ ok: true, stage: true, time: game.finishTime, stars, save, place }), 1500);
+    return;
+  }
+  sfx.finish();
   centerMsg('📦 배달 완료!', 2.2);
   const express = player.falls === 0;
   const rec = Save.addRecord(game.nick, COURSE_ID, { time: game.raceTime, mode: game.mode, express, falls: player.falls });
-  let place = 1;
-  if (game.mode === 'vs') place = 1 + bots.filter((b) => b.finishTime !== null && b.finishTime < game.raceTime).length;
   setTimeout(() => showResult({ ok: true, time: game.finishTime, rec, express, place }), 1500);
 }
 function timeUp() {
+  if (game.mode === 'stage') { stageFail('⏰ 시간 초과'); return; }
   game.state = 'finished'; sfx.fail();
   centerMsg('⏰ 시간 초과!', 2);
   setTimeout(() => showResult({ ok: false }), 1500);
+}
+function stageFail(reason) {
+  if (game.state === 'finished') return;
+  game.state = 'finished'; sfx.fail();
+  centerMsg(`💥 실패<small>${reason}</small>`, 2.2);
+  setTimeout(() => showResult({ ok: false, stage: true, reason }), 1500);
 }
 function showResult(r) {
   if (game.state !== 'finished') return;
   game.result = r;
   only('result'); show('hud', true);
   const diffEl = $('resDiff'); diffEl.className = 'diff';
-  if (r.ok) {
+  const isStage = !!r.stage;
+  $('btnNext').style.display = isStage && r.ok && game.stageNo < STAGE_COUNT ? '' : 'none';
+  $('btnRetry').classList.toggle('primary', !(isStage && r.ok && game.stageNo < STAGE_COUNT));
+  $('btnRetry').textContent = isStage && r.ok && game.stageNo < STAGE_COUNT ? '다시 하기' : '다시 하기 (Enter)';
+  $('btnStages').style.display = isStage ? '' : 'none';
+  if (isStage) {
+    const R = game.rules;
+    $('resTable').innerHTML = '';
+    if (r.ok) {
+      $('resTitle').textContent = `🎉 STAGE ${R.stage} 클리어!` + (R.stage === STAGE_COUNT ? ' — 모든 단계 정복! 🏆' : '');
+      $('resTime').innerHTML = `<div class="stars">${'★'.repeat(r.stars)}<span class="off">${'★'.repeat(3 - r.stars)}</span></div>${fmt(r.time)}`;
+      const goalOk = r.time <= R.goal;
+      diffEl.textContent = goalOk ? `목표 시간 ${R.goal}초 안에 도착! ` + (r.stars === 3 ? '게다가 한 번도 안 빠졌어요 ✨' : '(안 빠지면 ★★★)') : `목표 시간 ${R.goal}초보다 ${(r.time - R.goal).toFixed(1)}초 늦었어요 (★★ 도전!)`;
+      diffEl.classList.add(goalOk ? 'good' : 'bad');
+      let extra = r.save.prevBest === null ? '첫 클리어!' : r.save.newBest ? `이 단계 최고 기록 경신! (이전 ${fmt(r.save.prevBest)})` : `이 단계 최고 기록 ${fmt(r.save.prevBest)}`;
+      extra += `<br>🌊 물에 빠진 횟수 ${player.falls}회` + (R.parcels.length ? ` · 📦 소포 ${R.parcels.length}개 배달` : '');
+      if (R.stage < STAGE_COUNT) extra += `<br>🔓 다음 단계 열림: <b>STAGE ${R.stage + 1}</b> · ${makeStage(R.stage + 1).title}`;
+      $('resExtra').innerHTML = extra;
+    } else {
+      $('resTitle').textContent = `💥 STAGE ${R.stage} 실패`;
+      $('resTime').textContent = r.reason;
+      diffEl.textContent = game.nextCp >= CHECKPOINTS.length ? (R.parcels.length && game.parcelsGot < R.parcels.length ? `소포 ${game.parcelsGot}/${R.parcels.length}개까지 모았어요.` : '등대까지 거의 다 왔어요!') : `${CHECKPOINTS[game.nextCp].name}까지 가지 못했어요.`;
+      diffEl.classList.add('bad');
+      $('resExtra').innerHTML = '팁: ' + stageTip(R, r.reason);
+    }
+  } else if (r.ok) {
     $('resTitle').textContent = game.mode === 'vs' ? (r.place === 1 ? '🏆 우승! 가장 먼저 배달 완료' : `🏁 ${r.place}위로 배달 완료`) : '📦 배달 완료!';
     $('resTime').textContent = fmt(r.time);
     if (r.rec.prevBest === null) { diffEl.textContent = '첫 완주 기록이에요!'; diffEl.classList.add('good'); }
@@ -297,17 +426,23 @@ function showResult(r) {
     $('resTable').innerHTML = '<tr><th>순위</th><th>기록</th><th>모드</th><th>날짜</th></tr>' + r.rec.list.map((x, i) => `<tr class="${i + 1 === r.rec.rank ? 'hl' : ''}"><td>${i + 1}</td><td>${fmt(x.time)}</td><td>${x.mode === 'vs' ? '대전' : '기록전'}${x.express ? ' 🚚' : ''}</td><td>${new Date(x.date).toLocaleDateString('ko-KR')}</td></tr>`).join('');
   } else {
     $('resTitle').textContent = '⏰ 미완주 — 시간 초과';
-    $('resTime').textContent = `4:00.00`;
+    $('resTime').textContent = fmt(game.rules.timeLimit);
     diffEl.textContent = `${game.nextCp >= CHECKPOINTS.length ? '등대' : CHECKPOINTS[game.nextCp].name}까지 가지 못했어요.`; diffEl.classList.add('bad');
     $('resExtra').innerHTML = '기록은 저장되지 않아요. 다시 도전해 보세요!';
     const rec = Save.records(game.nick, COURSE_ID);
     $('resTable').innerHTML = rec.length ? '<tr><th>순위</th><th>개인 기록</th></tr>' + rec.map((x, i) => `<tr><td>${i + 1}</td><td>${fmt(x.time)}</td></tr>`).join('') : '';
   }
-  if (game.mode === 'vs') {
+  if (bots.length) {
     const all = [...bots.map((b) => ({ name: b.name, t: b.finishTime })), { name: game.nick + ' (나)', t: r.ok ? r.time : null }];
     all.sort((a, b) => (a.t === null) - (b.t === null) || (a.t || 0) - (b.t || 0));
-    $('resExtra').innerHTML += '<br><br><b>대전 결과</b><br>' + all.map((x, i) => `${i + 1}. ${x.name} — ${x.t === null ? '미완주' : fmt(x.t)}`).join('<br>');
+    $('resExtra').innerHTML += '<br><br><b>경주 결과</b><br>' + all.map((x, i) => `${i + 1}. ${x.name} — ${x.t === null ? '미완주' : fmt(x.t)}`).join('<br>');
   }
+}
+function stageTip(R, reason) {
+  if (reason.includes('바다')) return '부두 가장자리의 <b>하얀 거품 선</b> 너머는 바다예요. 두둥이 숨을 들이쉬면 등에서 미리 내려오세요.';
+  if (reason.includes('라이벌')) return '꼬리 끝에서 꼬리를 휘두를 때 Space를 누르면 크레인 지름길로 날아가요!';
+  if (R.parcels.length) return '미니맵의 주황 네모가 소포예요. 주황 빛기둥을 따라가면 찾을 수 있어요.';
+  return '부스터(청록 화살표)와 고리 와이어(E/클릭)로 시간을 줄여 보세요.';
 }
 
 function pause() {
@@ -340,14 +475,15 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Enter') {
     if (e.repeat) return;
-    if (game.state === 'finished' && game.result) { startRace(game.mode); return; }
+    if (game.state === 'finished' && game.result) { if (game.result.stage && game.result.ok) nextStage(); else retryRace(); return; }
+    if (game.state === 'menu' && $('stagePanel').classList.contains('show')) { e.preventDefault(); startStage(game.stageSel); return; }
     if (racing) { e.preventDefault(); if (game.paused) resume(); else pause(); }
   }
   if (e.code === 'Escape') {
     if (e.repeat) return;
     if (game.state === 'finished' && game.result) { enterMenu(); return; }
     if (racing) { if (game.paused && game.quitConfirm) quitRace(); else askQuit(); }
-    if (game.state === 'menu') { $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show'); }
+    if (game.state === 'menu') { $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show'); $('stagePanel').classList.remove('show'); }
   }
   if (e.code === 'KeyR' && game.state === 'racing' && !game.paused && player.state === 'ride' && !e.repeat) { doRespawn(); toast('체크포인트로 복귀'); }
   if (e.code === 'KeyM' && !e.repeat) toggleMute();
@@ -398,6 +534,7 @@ function findTarget() {
   let best = null, bestScore = Infinity;
   const fwd = player.forward(_c);
   for (const r of world.rings) {
+    if (r.broken) continue;
     const dist = r.pos.distanceTo(player.pos);
     if (dist > PHYS.WIRE_RANGE || dist < 3) continue;
     const toX = r.pos.x - player.pos.x, toZ = r.pos.z - player.pos.z;
@@ -474,15 +611,38 @@ function simStep(h) {
   const wasState = player.state;
   player.step(h, input, env);
   input.jumpPressed = false;
-  if (wasState === 'ride' && player.state === 'ride') checkGate(_prev, player.pos);
-  // 결승: 세 체크포인트 후 등대 옥상 착지
+  if (wasState === 'ride' && player.state === 'ride') { checkGate(_prev, player.pos); checkParcels(); }
+  // 결승: 세 체크포인트 + 소포 모두 → 등대 옥상 착지
   if (player.state === 'ride' && player.grounded && player.ground.col && player.ground.col.tag === 'finish') {
-    if (game.nextCp >= CHECKPOINTS.length) { finishRace(); return; }
-    else if (game.hintTimer <= 0) hint(`먼저 ${CHECKPOINTS[game.nextCp].name}을(를) 통과해야 해요!`, 2);
+    const left = game.rules.parcels.length - game.parcelsGot;
+    if (game.nextCp < CHECKPOINTS.length) { if (game.hintTimer <= 0) hint(`먼저 ${CHECKPOINTS[game.nextCp].name}을(를) 통과해야 해요!`, 2); }
+    else if (left > 0) { if (game.hintTimer <= 0) hint(`📦 소포 ${left}개를 더 모아야 배달할 수 있어요!`, 2.2); }
+    else { finishRace(); return; }
   }
   for (const b of bots) b.update(h, game.raceTime, env);
   handlePlayerEvents();
-  if (game.raceTime >= TIME_LIMIT) timeUp();
+  if (game.state !== 'racing') return;
+  // 라이벌전: 라이벌이 먼저 도착하면 실패
+  if (game.mode === 'stage' && game.rules.rival && bots.filter((b) => b.finishTime !== null).length >= game.rules.rival.needPlace) { stageFail('라이벌이 먼저 도착했어요'); return; }
+  if (game.raceTime >= game.rules.timeLimit) timeUp();
+}
+
+// 소포 줍기 (가슴 높이 기준 반경 2.8m)
+function checkParcels() {
+  if (!world.parcels || !world.parcels.length) return;
+  for (const p of world.parcels) {
+    if (p.got) continue;
+    const dx = player.pos.x - p.pos.x, dy = player.pos.y + 1.1 - p.pos.y, dz = player.pos.z - p.pos.z;
+    const onRing = p.ring && player.wire && player.wire.ring === p.ring; // 고리 소포: 와이어를 걸면 획득
+    if (onRing || dx * dx + dy * dy + dz * dz < 2.8 * 2.8) {
+      world.collectParcel(p); game.parcelsGot++;
+      sfx.pickup();
+      glowFx.burst(p.pos.x, p.pos.y, p.pos.z, 50, [0xffb35c, 0xffe2b8, 0xffffff], 10, 1.0, 0.45, 5);
+      const left = game.rules.parcels.length - game.parcelsGot;
+      toast(left > 0 ? `📦 ${p.def.name} 소포 획득! (남은 소포 ${left}개)` : '📦 소포를 모두 모았어요! 이제 등대 옥상으로!', 2.2);
+      updateStageInfo();
+    }
+  }
 }
 
 function handlePlayerEvents() {
@@ -503,6 +663,8 @@ function handlePlayerEvents() {
         sfx.splash(); splashFx.splash(player.pos.x, 0.3, player.pos.z, 50, 1.2); game.shake = 0.6;
         game.falls = player.falls;
         $('express').classList.add('fail'); $('express').textContent = `🚚 항구 특급 실패 (물에 빠짐 ${player.falls}회)`;
+        updateStageInfo();
+        if (game.mode === 'stage' && player.falls > game.rules.maxFalls) { stageFail(game.rules.maxFalls === 0 ? '바다에 빠지면 안 되는 단계예요' : `바다에 ${player.falls}번 빠졌어요 (허용 ${game.rules.maxFalls}번)`); break; }
         centerMsg('풍덩! 🌊<small>3초 뒤 ' + (game.lastCp < 0 ? '출발대' : CHECKPOINTS[game.lastCp].name) + '에서 복귀 — 시간은 계속 흘러요</small>', 3);
         break;
       }
@@ -560,7 +722,9 @@ function drawMinimap() {
     g.beginPath(); g.moveTo(X(monster.P[i * 3]), Y(monster.P[i * 3 + 2])); g.lineTo(X(monster.P[(i + 2 < monster.N ? i + 2 : i + 1) * 3]), Y(monster.P[(i + 2 < monster.N ? i + 2 : i + 1) * 3 + 2])); g.stroke();
   }
   // 고리
-  g.fillStyle = '#ffd24a'; for (const r of RINGS) { g.beginPath(); g.arc(X(r.p[0]), Y(r.p[2]), 2, 0, Math.PI * 2); g.fill(); }
+  for (const r of world.rings) { g.fillStyle = r.broken ? '#a33' : '#ffd24a'; g.beginPath(); g.arc(X(r.pos.x), Y(r.pos.z), 2, 0, Math.PI * 2); g.fill(); }
+  // 소포
+  if (world.parcels) for (const p of world.parcels) { if (p.got) continue; g.fillStyle = '#ff9a3c'; g.strokeStyle = '#fff'; g.lineWidth = 1; g.fillRect(X(p.pos.x) - 3.5, Y(p.pos.z) - 3.5, 7, 7); g.strokeRect(X(p.pos.x) - 3.5, Y(p.pos.z) - 3.5, 7, 7); }
   // 다음 목표
   const c = cpCenter(game.nextCp, _c);
   g.strokeStyle = '#ffb347'; g.lineWidth = 2; g.beginPath(); g.arc(X(c.x), Y(c.z), 6 + Math.sin(game.visualT * 6) * 1.5, 0, Math.PI * 2); g.stroke();
@@ -581,7 +745,7 @@ function progressScore(cpNext, pos, finishedTime) {
 let rankTimer = 0;
 function updateHud(dt) {
   if (game.state !== 'racing' && game.state !== 'countdown' && game.state !== 'finished') return;
-  const remain = TIME_LIMIT - game.raceTime;
+  const remain = game.rules.timeLimit - game.raceTime;
   $('timer').textContent = fmt(remain);
   $('timer').classList.toggle('low', remain < 30);
   $('elapsed').textContent = '기록 ' + fmt(game.state === 'finished' && game.finishTime ? game.finishTime : game.raceTime);
@@ -657,7 +821,7 @@ function frame(dt) {
     if (n !== game.lastCountShown) {
       game.lastCountShown = n;
       if (n > 0) { centerMsg(String(n), 0.9); sfx.count(n); }
-      else { centerMsg('GO!<small>등대 옥상까지 배달!</small>', 1.0); sfx.count(0); }
+      else { centerMsg('GO!<small>' + (game.mode === 'stage' ? `STAGE ${game.rules.stage}` + (game.rules.parcels.length ? ` · 소포 ${game.rules.parcels.length}개 모으고 ` : ' · ') + '등대 옥상까지!' : '등대 옥상까지 배달!') + '</small>', 1.2); sfx.count(0); }
     }
     if (game.countdown <= 0.5) { game.state = 'racing'; game.acc = 0; for (const b of bots) b.state = 'run'; }
     player.updateVisual(dt, env);
@@ -693,6 +857,8 @@ function frame(dt) {
   if (st !== 'racing' && world) world.setLanding(null);
   for (const b of bots) b.rider.visible = st !== 'menu';
   world.update(game.visualT, dt, camera.position);
+  world.updateMonsterFoam(monster);
+  world.updateParcels(game.visualT, monster);
   monster.updateMesh(game.paused ? 0 : dt);
   world.followShadow(st === 'menu' || st === 'login' ? _c.set(0, 0, -170) : player.pos);
   if (!game.paused) { splashFx.update(dt); glowFx.update(dt); }
@@ -713,6 +879,6 @@ window.addEventListener('resize', () => {
 });
 
 // 디버그/테스트용 핸들 (콘솔에서 확인)
-window.__rift = { game, get player() { return player; }, get monster() { return monster; }, get world() { return world; }, colliders, startRace, enterMenu, passCheckpoint, camera, get bots() { return bots; }, simStep, input, FIXED };
+window.__rift = { game, startStage, makeStage, setChapter, get sfx() { return sfx; }, get player() { return player; }, get monster() { return monster; }, get world() { return world; }, colliders, startRace, enterMenu, passCheckpoint, camera, get bots() { return bots; }, simStep, input, FIXED };
 
 boot();

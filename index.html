@@ -51,6 +51,12 @@
     <div class="logo">RIFTLINE<small>리프트라인 · 코스 ‘노을항’</small></div>
     <p class="welcome">어서 와요, <b id="welcomeNick"></b> 배달원! <span id="bestLine"></span></p>
     <div class="cards">
+      <div class="card stagecard" id="cardStage">
+        <h3>🗺 스테이지 도전</h3>
+        <p>1~50단계! 갈수록 시간은 빠듯해지고<br>소포·고장 난 고리·폭풍이 기다려요.</p>
+        <p class="prog" id="stageProg"></p>
+        <button class="btn primary" id="btnStage">단계 고르기</button>
+      </div>
       <div class="card" id="cardSolo">
         <h3>⏱ 기록전</h3>
         <p>혼자 달려 완주 시간을 겨뤄요.<br>개인 기록 상위 5개가 저장돼요.</p>
@@ -73,6 +79,19 @@
       <button class="btn ghost" id="btnLogout">로그아웃</button>
     </div>
   </div>
+  <div class="panel stagepanel" id="stagePanel">
+    <div class="sp-head"><h3>🗺 스테이지 도전</h3><span id="stageTotal"></span><button class="btn ghost" data-close>닫기 (Esc)</button></div>
+    <div class="sp-body">
+      <div id="stageGrid"></div>
+      <div id="stageBrief">
+        <div class="sb-chapter" id="sbChapter"></div>
+        <h2 id="sbTitle"></h2>
+        <div class="sb-stars" id="sbStars"></div>
+        <ul id="sbRules"></ul>
+        <button class="btn primary big" id="btnStageGo">출발! (Enter)</button>
+      </div>
+    </div>
+  </div>
   <div class="panel side" id="recordsPanel">
     <h3>🏆 노을항 개인 기록 TOP 5</h3>
     <table id="recordsTable"></table>
@@ -92,6 +111,10 @@
     <p class="tiny">💡 이 게임은 Shift·Ctrl·Alt를 쓰지 않아요. Windows <b>고정 키</b> 창이 뜨지 않게 하려고 와이어를 E/클릭으로 바꿨어요. (그래도 창이 뜨면 Windows 설정 → 접근성 → 키보드 → ‘고정 키’ 바로 가기를 끌 수 있어요)</p>
     <h3>📦 규칙</h3>
     <ul>
+      <li><b>스테이지 도전</b>: 1~50단계. 10단계마다 바다가 <b>노을 → 한낮 → 안개 → 밤 → 폭풍</b>으로 바뀌어요. 단계를 깨면 다음 단계가 열려요.</li>
+      <li>단계가 오를수록 제한 시간이 줄고, <b>소포 📦</b>(모두 모아야 완주), <b>고장 난 빨간 고리</b>, <b>바다 빠짐 제한</b>, 더 사나운 두둥이 나와요. 5단계마다 <b>라이벌전</b>!</li>
+      <li>별 ★ 클리어 · ★★ 목표 시간 안 · ★★★ 목표 시간 안 + 한 번도 안 빠짐</li>
+      <li>바다는 <b>짙은 청록색 물결</b>과 <b>하얀 거품</b>, 흔들리는 <b>빨간·흰 부표</b>로 표시돼요. 부두 가장자리의 거품 선을 넘으면 바다예요!</li>
       <li>4분 안에 <b>등비늘 관문 → 시장 간판 → 부두 종탑</b>을 차례로 지나 <b>등대 옥상</b>에 착지!</li>
       <li>다음 체크포인트에는 빛기둥이 서 있어요. 청록색 등비늘 위는 달릴 수 있어요.</li>
       <li>바다에 빠지면 3초 뒤 마지막 체크포인트에서 복귀 (시간은 계속 흘러요).</li>
@@ -107,12 +130,13 @@
 
 <!-- HUD -->
 <section id="hud">
-  <div id="timerBox"><div class="lbl">남은 시간</div><div id="timer">4:00.00</div><div id="elapsed">기록 0:00.00</div></div>
+  <div id="timerBox"><div class="lbl" id="stageLbl"></div><div class="lbl">남은 시간</div><div id="timer">4:00.00</div><div id="elapsed">기록 0:00.00</div></div>
   <div id="cpBar"></div>
   <canvas id="minimap" width="200" height="260"></canvas>
   <div id="rankBox"></div>
   <div id="speedBox"><div id="speed">0</div><div class="lbl">km/h</div><div id="boostBar"><i></i></div></div>
   <div id="express">🚚 항구 특급 도전 중</div>
+  <div id="stageInfo"></div>
   <div id="warn"></div>
   <div id="hint"></div>
   <div id="crosshair"></div>
@@ -142,7 +166,9 @@
     <div id="resExtra"></div>
     <table id="resTable"></table>
     <div class="row center">
+      <button class="btn primary" id="btnNext">다음 단계 ▶ (Enter)</button>
       <button class="btn primary" id="btnRetry">다시 하기 (Enter)</button>
+      <button class="btn" id="btnStages">단계 목록</button>
       <button class="btn" id="btnMenu">메뉴로 (Esc)</button>
     </div>
   </div>

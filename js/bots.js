@@ -25,13 +25,13 @@ function buildPath(nodes) {
 }
 
 export class Bot {
-  constructor(scene, profile, idx, difficulty) {
+  constructor(scene, profile, idx, difficulty, speedMul = 1) {
     this.name = profile.name; this.idx = idx;
     this.rider = buildRider(profile.colors); scene.add(this.rider);
     const tag = makeTextSprite(profile.name, { scale: 0.034, bg: 'rgba(0,0,0,0.55)' });
     tag.material.sizeAttenuation = false; tag.material.opacity = 0.85; tag.position.y = 2.8; this.rider.add(tag);
     const d = DIFF[difficulty] || DIFF.normal;
-    this.base = d.speed * (0.93 + Math.random() * 0.14);
+    this.base = d.speed * speedMul * (0.93 + Math.random() * 0.14);
     this.failRate = d.fail;
     this.routeName = Math.random() < 0.5 ? 'short' : 'wide';
     this.path = buildPath(BOT_ROUTES[this.routeName]);

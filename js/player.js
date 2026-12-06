@@ -143,7 +143,7 @@ export class Player {
   forward(out) { return (out || new THREE.Vector3()).set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
 
   attach(ring) {
-    if (!ring || this.wire || this.state !== 'ride') return false;
+    if (!ring || ring.broken || this.wire || this.state !== 'ride') return false;
     const chest = this._v.copy(this.pos); chest.y += PHYS.CHEST;
     const d = ring.pos.distanceTo(chest);
     if (d > PHYS.WIRE_RANGE + 5) return false;
@@ -384,7 +384,8 @@ export class Player {
     this.lastMonsterTail = !!(this.grounded && g.monster && g.monster.onTail);
 
     // 바다
-    if (this.pos.y < WATER_Y + 0.25 && !(this.grounded && g.y > WATER_Y + 0.3)) {
+    const sea = WATER_Y + (env.waveAt ? env.waveAt(this.pos.x, this.pos.z) : 0);
+    if (this.pos.y < sea + 0.25 && !(this.grounded && g.y > WATER_Y + 0.3)) {
       this.state = 'drowned'; this.drown = 3.0; this.falls++;
       if (this.wire) { this.wire = null; this.wireMesh.visible = false; }
       this.emit('splash');

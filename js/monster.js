@@ -65,10 +65,13 @@ export class Monster {
   }
 
   // 레이스 시간에 맞춘 행동 스케줄
-  setSchedule(seed) {
-    this.dives = [48, 122, 196];
+  // opts: { firstTail, tailEvery, firstDive, diveEvery } — 스테이지가 높을수록 더 자주
+  setSchedule(opts) {
+    const o = Object.assign({ firstTail: 7, tailEvery: 14.5, firstDive: 48, diveEvery: 74 }, (opts && typeof opts === 'object') ? opts : {});
+    this.dives = [];
+    for (let d = o.firstDive; d < 300; d += Math.max(DIVE_TOTAL + 8, o.diveEvery)) this.dives.push(d);
     this.swings = [];
-    for (let t = 7; t < 300; t += 14.5) {
+    for (let t = o.firstTail; t < 300; t += Math.max(TAIL_WARN + TAIL_SWING + 2, o.tailEvery)) {
       const bad = this.dives.some((d) => t + TAIL_WARN + TAIL_SWING > d - 1.5 && t < d + DIVE_TOTAL + 1.5);
       if (!bad) this.swings.push(t);
     }

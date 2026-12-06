@@ -80,4 +80,6 @@ export class Sfx {
   breath() { this.noiseHit(3.0, 200, 0.3, 'bandpass', 0, 1.5, 900); }
   click() { this.tone(900, 0.05, 'square', 0.04); }
   swoosh() { this.noiseHit(0.6, 300, 0.3, 'bandpass', 0, 1, 1500); }
+  pickup() { [784, 1175, 1568].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.12, i * 0.06)); }
+  thunder() { this.noiseHit(2.6, 160, 0.5, 'lowpass', 0.25, 0.7, 50); this.noiseHit(0.5, 900, 0.25, 'lowpass', 0.2, 0.5, 200); }
 }

@@ -65,6 +65,25 @@ export const Save = {
     return (u.records && u.records[course]) || [];
   },
   badges(nick) { const d = load(); const u = d.users[nick]; return (u && u.badges) || {}; },
+  // 스테이지 진행: { [단계]: { stars, best } }
+  stages(nick) { const d = load(); const u = d.users[nick]; return (u && u.stages) || {}; },
+  unlockedStage(nick) {
+    const s = this.stages(nick); let n = 1;
+    while (s[n] && s[n].stars > 0) n++;
+    return Math.min(50, n);
+  },
+  // 클리어 결과 저장 → {prevBest, prevStars, newBest}
+  setStage(nick, n, time, stars) {
+    const d = load(); const u = d.users[nick]; if (!u) return { prevBest: null, prevStars: 0, newBest: false };
+    u.stages = u.stages || {};
+    const cur = u.stages[n] || { stars: 0, best: null };
+    const prevBest = cur.best, prevStars = cur.stars;
+    const t = Math.round(time * 1000) / 1000;
+    const newBest = prevBest === null || t < prevBest;
+    u.stages[n] = { stars: Math.max(prevStars, stars), best: newBest ? t : prevBest };
+    save(d);
+    return { prevBest, prevStars, newBest };
+  },
   // 완주 기록 추가 → {list, rank(1~5 또는 0), prevBest}
   addRecord(nick, course, entry) {
     const d = load(); const u = d.users[nick]; if (!u) return { list: [], rank: 0, prevBest: null };
