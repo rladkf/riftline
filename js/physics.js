@@ -66,9 +66,10 @@ export class ColliderWorld {
   }
 
   // 수평 벽 밀어내기 + 천장 처리. p: 발 위치(Vector3-like), v: 속도
-  resolve(p, v, radius, height, prevY) {
+  resolve(p, v, radius, height, prevY, skipTag = null) {
     let hitWall = false;
     for (const c of this.list) {
+      if (skipTag && c.tag === skipTag) continue;
       const feet = p.y, head = p.y + height;
       if (head <= c.bottom) continue;
       const dx = p.x - c.cx, dz = p.z - c.cz;

@@ -98,7 +98,7 @@ tr.hl td { background: rgba(255, 210, 74, 0.18); color: #fff2b8; font-weight: 70
 #crosshair::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; background: #fff; border-radius: 50%; }
 #crosshair.on { border-color: #ffd24a; box-shadow: 0 0 12px #ffd24a; }
 #lock { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 3px solid #ffd24a; border-radius: 10px; display: none; transform: rotate(45deg); box-shadow: 0 0 16px rgba(255, 210, 74, 0.8); }
-#lock span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-45deg); font-size: 11px; background: #ffd24a; color: #2a1a00; padding: 2px 5px; border-radius: 4px; text-shadow: none; margin-top: 44px; margin-left: 30px; }
+#lock span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-45deg); font-size: 11px; background: #ffd24a; color: #2a1a00; padding: 2px 5px; border-radius: 4px; text-shadow: none; margin-top: 44px; margin-left: 30px; white-space: nowrap; }
 #lock.show { display: block; }
 #center { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); font-size: 64px; font-weight: 900; text-align: center; white-space: nowrap; opacity: 0; transition: opacity 0.15s; text-shadow: 0 4px 0 rgba(60, 20, 60, 0.6), 0 0 30px rgba(255, 160, 80, 0.7); }
 #center.show { opacity: 1; }

@@ -180,7 +180,7 @@ function startRace(mode) {
   game.mode = mode;
   game.state = 'countdown'; game.countdown = 3.5; game.lastCountShown = null;
   game.raceTime = 0; game.nextCp = 0; game.lastCp = -1; game.falls = 0; game.paused = false; game.quitConfirm = false;
-  game.winner = null; game.finishTime = null; game.result = null; game.acc = 0; game.wireHeldAt = -1; game.postT = 0;
+  game.winner = null; game.finishTime = null; game.result = null; game.acc = 0; game.wireHeldAt = -1; game.postT = 0; game.shiftTold = false; wireSrc.key = wireSrc.mouse = false; input.wire = false;
   only(null); show('hud', true);
   for (const s of screens) show(s, false);
   $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show');
@@ -314,13 +314,13 @@ function pause() {
   if (game.state !== 'racing' && game.state !== 'countdown') return;
   game.paused = true; game.quitConfirm = false;
   $('pauseTitle').textContent = '일시정지'; $('pauseText').textContent = 'Enter 계속하기 · Esc 끝내기';
-  show('pause', true); player.detach();
+  show('pause', true); holdWire();
 }
 function askQuit() {
   if (game.state !== 'racing' && game.state !== 'countdown') return;
   game.paused = true; game.quitConfirm = true;
   $('pauseTitle').textContent = '레이스를 끝낼까요?'; $('pauseText').textContent = 'Esc 한 번 더: 끝내기 · Enter: 계속 달리기 (기록은 저장되지 않아요)';
-  show('pause', true); player.detach();
+  show('pause', true); holdWire();
 }
 function resume() { game.paused = false; game.quitConfirm = false; show('pause', false); last = performance.now(); }
 function quitRace() { show('pause', false); game.paused = false; enterMenu(); }
@@ -333,8 +333,10 @@ window.addEventListener('keydown', (e) => {
   const racing = game.state === 'racing' || game.state === 'countdown';
   if (keyMap[e.code]) { input[keyMap[e.code]] = true; if (racing) e.preventDefault(); }
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) input.jumpPressed = true; }
-  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-    if (!input.wire) { input.wire = true; game.wireHeldAt = game.visualT; tryAttach(true); }
+  // 와이어: E 키 (Shift는 Windows 고정키/필터키 창을 띄워서 쓰지 않음)
+  if (e.code === 'KeyE') { if (racing) e.preventDefault(); if (!e.repeat) wireDown('key'); }
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && racing && !e.repeat && !game.shiftTold) {
+    game.shiftTold = true; hint('와이어는 이제 E 키 또는 마우스 클릭이에요!', 2.5);
   }
   if (e.code === 'Enter') {
     if (e.repeat) return;
@@ -352,19 +354,41 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   if (keyMap[e.code]) input[keyMap[e.code]] = false;
-  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { input.wire = false; if (player && player.wire) player.detach(); }
+  if (e.code === 'KeyE') wireUp('key');
 });
+// 마우스 왼쪽 버튼으로도 와이어 (레이스 중, 버튼·입력칸 클릭은 제외)
+window.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || game.state !== 'racing' || game.paused) return;
+  if (e.target.closest && e.target.closest('button, input, select, label, a, .panel')) return;
+  e.preventDefault(); wireDown('mouse');
+});
+window.addEventListener('mouseup', (e) => { if (e.button === 0) wireUp('mouse'); });
+window.addEventListener('contextmenu', (e) => { if (game.state === 'racing') e.preventDefault(); });
 window.addEventListener('blur', () => {
   for (const k of ['up', 'down', 'left', 'right', 'wire']) input[k] = false;
-  if (player && player.wire) player.detach();
+  wireSrc.key = wireSrc.mouse = false;
+  holdWire();
   if (game.state === 'racing' && !game.paused) pause();
 });
 
 let currentTarget = null;
+// 창 전환·일시정지: 와이어를 끊지 않고 자동 스윙으로 넘김
+function holdWire() { if (player && player.wire) player.wire.auto = true; }
+// 와이어 입력 (E 키·마우스 중 하나라도 누르고 있으면 '누르는 중')
+const wireSrc = { key: false, mouse: false };
+function wireDown(src) {
+  const was = input.wire; wireSrc[src] = true; input.wire = true;
+  if (!was) { game.wireHeldAt = game.visualT; tryAttach(true); }
+}
+function wireUp(src) {
+  if (!wireSrc[src]) return;
+  wireSrc[src] = false; input.wire = wireSrc.key || wireSrc.mouse;
+  if (!input.wire && player && player.wire) player.detach();
+}
 function tryAttach(fromPress) {
   if (game.state !== 'racing' || game.paused || !player || player.state !== 'ride' || player.wire) return;
   if (currentTarget) { player.attach(currentTarget); }
-  else if (fromPress) hint('노란 고리를 화면 가운데 원 근처에 맞추고 Shift!', 1.5);
+  else if (fromPress) hint('노란 고리가 화면에 보일 때 E (또는 클릭)!', 1.5);
 }
 
 // ---------- 고리 조준 ----------
@@ -380,7 +404,7 @@ function findTarget() {
     if (toX * fwd.x + toZ * fwd.z < -4) continue;
     _proj.copy(r.pos).project(camera);
     if (_proj.z > 1) continue;
-    const e = (_proj.x / 0.5) ** 2 + ((_proj.y - 0.12) / 0.7) ** 2;
+    const e = (_proj.x / 0.8) ** 2 + ((_proj.y - 0.1) / 0.95) ** 2;
     if (e > 1) continue;
     const score = e + dist / 220;
     if (score < bestScore) { bestScore = score; best = r; }
@@ -576,11 +600,12 @@ function updateHud(dt) {
   if (game.state === 'racing' && player.state === 'ride' && game.hintTimer <= 0) {
     const g = player.ground.monster;
     const nearLight = game.nextCp >= CHECKPOINTS.length && Math.hypot(player.pos.x - FINISH.center[0], player.pos.z - FINISH.center[2]) < 70;
-    if (player.wire && nearLight) $('hint').textContent = 'W를 꾹 눌러 끝까지 감고, 옥상 위에서 Shift를 떼세요!';
-    else if (player.wire) $('hint').textContent = 'W 줄 감기 · A/D 흔들기 · Shift 떼면 발사!';
-    else if (nearLight && currentTarget) $('hint').textContent = 'Shift: 등대 고리에 와이어 → W로 감아 올라가기';
+    if (player.wire && player.wire.auto) $('hint').textContent = '자동으로 날아가는 중! 청록 원에 착지해요';
+    else if (player.wire) $('hint').textContent = '손을 떼면 청록 원으로 발사!';
+    else if (player.assist > 0) $('hint').textContent = '';
+    else if (nearLight && currentTarget) $('hint').textContent = 'E 톡! (또는 클릭) 등대 옥상으로 자동 착지';
     else if (g && g.onTail && monster.state.phase === 'tailSwing' && g.tailF > 0.45) $('hint').textContent = '지금 Space! 꼬리 캐터펄트 →';
-    else if (currentTarget) $('hint').textContent = 'Shift: 와이어 걸기';
+    else if (currentTarget) $('hint').textContent = 'E 톡! (또는 클릭) → 청록 원으로 자동 비행';
     else $('hint').textContent = '';
     $('hint').classList.toggle('show', !!$('hint').textContent);
   }
@@ -644,8 +669,11 @@ function frame(dt) {
     handleMonsterEvents();
     currentTarget = findTarget();
     world.setRingTarget(currentTarget);
-    // Shift를 막 누른 직후 조준되면 자동으로 걸기
-    if (input.wire && !player.wire && currentTarget && game.visualT - game.wireHeldAt < 0.25) tryAttach(false);
+    // 와이어 키를 누르고 있으면 고리가 잡히는 순간 자동으로 걸기
+    if (input.wire && !player.wire && currentTarget) tryAttach(false);
+    // 착지 예정 지점 표시
+    const lr = player.wire ? player.wire.ring : (player.assist > 0 ? null : currentTarget);
+    world.setLanding(player.state === 'ride' && lr ? lr.exit : null);
     player.updateVisual(dt, env);
     // 보드 불꽃 파티클
     if (player.state === 'ride' && (input.up || player.boost > 0) && Math.random() < 0.9) {
@@ -662,6 +690,7 @@ function frame(dt) {
     player.updateVisual(dt, env);
   }
   if (player) player.rider.visible = !(st === 'menu' || st === 'login' || st === 'loading');
+  if (st !== 'racing' && world) world.setLanding(null);
   for (const b of bots) b.rider.visible = st !== 'menu';
   world.update(game.visualT, dt, camera.position);
   monster.updateMesh(game.paused ? 0 : dt);

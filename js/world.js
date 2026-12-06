@@ -530,8 +530,26 @@ export class World {
           this.rope(new THREE.Vector3(21.5, s.y, s.z), new THREE.Vector3(38.5, s.y, s.z), 0.2, this.mats.darkSteel);
         }
       }
-      this.rings.push({ id: r.id, pos: p, mesh, glow, mat, highlight: 0 });
+      this.rings.push({ id: r.id, pos: p, exit: r.exit ? new THREE.Vector3(...r.exit) : null, mesh, glow, mat, highlight: 0 });
     }
+    // 착지 예상 지점 표시 (고리를 조준하거나 매달렸을 때)
+    const lm = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x5ff6ff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    const disc = new THREE.Mesh(new THREE.RingGeometry(2.2, 3.2, 40), ringMat); disc.rotation.x = -Math.PI / 2; lm.add(disc);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.7, 16), ringMat); dot.rotation.x = -Math.PI / 2; lm.add(dot);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 18, 10, 1, true).translate(0, 9, 0),
+      new THREE.MeshBasicMaterial({ color: 0x5ff6ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+    lm.add(beam);
+    lm.visible = false; lm.renderOrder = 7; this.scene.add(lm);
+    this.landMarker = lm; this.landMat = ringMat;
+  }
+
+  setLanding(pos) {
+    if (!pos) { this.landMarker.visible = false; return; }
+    this.landMarker.visible = true;
+    this.landMarker.position.set(pos.x, pos.y + 0.12, pos.z);
+    const s = 1 + 0.15 * Math.sin(this.time * 6);
+    this.landMarker.scale.set(s, 1, s);
   }
 
   rope(a, b, r = 0.08, mat = this.mats.rope) {

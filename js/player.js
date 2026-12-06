@@ -6,7 +6,7 @@ import { WATER_Y, BOOSTS, DECK_Y, CATAPULT_TARGET } from './course.js';
 export const PHYS = {
   G: 32, MAX: 27, BOOST_MAX: 41, ACC: 21, BRAKE: 34, COAST: 2.5, GRIP: 7.5, JUMP: 13.5,
   TURN: 2.6, AIR_TURN: 2.0, AIR_ACC: 5, RADIUS: 0.55, HEIGHT: 1.8, FLING: 9.5,
-  WIRE_RANGE: 75, REEL: 11, CHEST: 1.2,
+  WIRE_RANGE: 90, REEL: 11, CHEST: 1.2,
 };
 
 // ---------- 캐릭터 모델 ----------
@@ -123,7 +123,7 @@ export class Player {
     this.coyote = 0; this.jumpBuf = 0; this.wire = null; this.state = 'ride';
     this.drown = 0; this.boost = 0; this.boostCd = 0; this.lean = 0; this.pitch = 0; this.crouch = 0; this.airTime = 0;
     this.falls = 0; this.events = []; this.time = 0; this.turnIn = 0; this.throttle = 0; this.invuln = 0;
-    this.lastMonsterTail = false;
+    this.lastMonsterTail = false; this.assist = 0; this.landCap = Infinity;
     // 와이어 줄
     this.wireMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6), new THREE.MeshBasicMaterial({ color: 0xffe14a }));
     this.wireMesh.visible = false; scene.add(this.wireMesh);
@@ -134,7 +134,7 @@ export class Player {
 
   place(x, y, z, yaw) {
     this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.yaw = yaw;
-    this.grounded = false; this.wire = null; this.state = 'ride'; this.boost = 0; this.airTime = 0; this.invuln = 1.0;
+    this.grounded = false; this.wire = null; this.state = 'ride'; this.boost = 0; this.airTime = 0; this.invuln = 1.0; this.assist = 0; this.landCap = Infinity;
     this.wireMesh.visible = false;
     this.rider.visible = true;
   }
@@ -147,7 +147,8 @@ export class Player {
     const chest = this._v.copy(this.pos); chest.y += PHYS.CHEST;
     const d = ring.pos.distanceTo(chest);
     if (d > PHYS.WIRE_RANGE + 5) return false;
-    this.wire = { ring, len: Math.max(4, d * 0.94) };
+    this.wire = { ring, len: Math.max(4, d * 0.94), t: 0, auto: false };
+    this.assist = 0;
     const dir = this._n.subVectors(ring.pos, chest).normalize();
     this.vel.addScaledVector(dir, 7);
     if (this.grounded) { this.vel.y = Math.max(this.vel.y, 8); this.grounded = false; }
@@ -155,12 +156,64 @@ export class Player {
     return true;
   }
 
+  // 와이어 키를 뗄 때: 짧게 톡 눌렀으면 자동 스윙, 누르고 있다가 뗐으면 바로 발사
   detach() {
     if (!this.wire) return;
+    // 톡 눌렀거나, 등대처럼 지붕 아래에 매달려 있어 아직 못 올라가면 자동 모드로 넘김
+    if (this.wire.ring.exit && (this.wire.t < 0.3 || this.belowRoof(this.wire))) { this.wire.auto = true; return; }
+    this.launch();
+  }
+
+  // 착지점이 바로 아래(등대 옥상)인데 아직 옥상보다 낮게 매달려 있는지
+  belowRoof(w) {
+    const ring = w.ring.pos, ex = w.ring.exit;
+    return Math.hypot(ex.x - ring.x, ex.z - ring.z) < 4 && this.pos.y < ex.y - 0.5;
+  }
+
+  // 와이어를 놓고 발사: 고리마다 정해진 착지 지점으로 날아가도록 궤도를 맞춰 준다
+  launch() {
+    const w = this.wire; if (!w) return;
     this.wire = null; this.wireMesh.visible = false;
-    if (this.vel.length() > 4) { this.vel.multiplyScalar(1.12); this.vel.y += 4; }
+    const ex = w.ring.exit;
+    if (ex) this.flyTo(ex.x, ex.y, ex.z);
+    else if (this.vel.length() > 4) { this.vel.multiplyScalar(1.12); this.vel.y += 4; }
     this.emit('release');
   }
+
+  // 목표 지점에 위에서 내려앉는 포물선 속도를 계산해 적용
+  flyTo(tx, ty, tz, minT = 0.7) {
+    const G = PHYS.G;
+    const dx = tx - this.pos.x, dy = ty - this.pos.y, dz = tz - this.pos.z;
+    const h = Math.hypot(dx, dz);
+    // 도착할 때 아래로 내려오도록 (높은 발판은 가파르게 내려앉아 가장자리·지붕에 걸리지 않게)
+    const vDown = ty > DECK_Y + 1 ? 14 : 6;
+    const disc = vDown * vDown + 2 * G * dy;
+    const tDesc = disc > 0 ? (vDown + Math.sqrt(disc)) / G : 0;
+    const T = Math.min(2.6, Math.max(minT, h / 24, tDesc));
+    this.vel.set(dx / T, (dy + 0.5 * G * T * T) / T, dz / T);
+    if (h > 1) this.yaw = Math.atan2(-dx, -dz);
+    this.assist = T + 0.1; this.grounded = false;
+    // 높은 발판(크레인·방파제·등대)에 내려앉을 때는 미끄러져 떨어지지 않게 감속
+    this.landCap = ty > DECK_Y + 1 ? 8 : Infinity;
+  }
+
+  // 자동 스윙: 고리 아래를 지나 착지 지점 쪽으로 넘어가면 알아서 발사
+  wireAuto(dt) {
+    const w = this.wire; w.t += dt;
+    if (!w.auto || !w.ring.exit) return;
+    const ring = w.ring.pos, ex = w.ring.exit;
+    const hx = ex.x - ring.x, hz = ex.z - ring.z, hl = Math.hypot(hx, hz);
+    let go = w.t > 1.5;
+    if (!go && w.t > 0.4) {
+      if (hl < 4) go = true;
+      else go = ((this.pos.x - ring.x) * hx + (this.pos.z - ring.z) * hz) / hl > -1.5;
+    }
+    if (go && this.belowRoof(w) && w.t < 3.5) go = false; // 옥상 높이까지 감아 올라갈 때까지 기다림
+    if (go) this.launch();
+  }
+
+  // 일시정지 등으로 와이어만 끊기
+  cancelWire() { this.wire = null; this.wireMesh.visible = false; }
 
   // 고정 스텝 물리
   step(dt, input, env) {
@@ -181,6 +234,8 @@ export class Player {
     this.turnIn = turn; this.throttle = thr;
     if (input.jumpPressed) this.jumpBuf = 0.14;
     this.jumpBuf -= dt; this.coyote -= dt; this.boost -= dt; this.boostCd -= dt;
+    if (this.assist > 0) this.assist -= dt;
+    if (this.wire) this.wireAuto(dt);
 
     // 괴수 위: 표면과 함께 움직임 / 튕겨 나감
     let mq = null;
@@ -207,6 +262,11 @@ export class Player {
       const ring = this.wire.ring.pos;
       if (thr) this.wire.len = Math.max(4, this.wire.len - P.REEL * dt);
       if (brk) this.wire.len = Math.min(P.WIRE_RANGE, this.wire.len + 10 * dt);
+      // 줄이 너무 길면 자동으로 감아서 바다에 닿지 않게
+      const ex = this.wire.ring.exit;
+      const floorY = ex && Math.hypot(ex.x - ring.x, ex.z - ring.z) < 4 ? ex.y : DECK_Y; // 등대: 옥상 위로 끌어올림
+      const maxLen = Math.max(4, ring.y - P.CHEST - (floorY + 1.5));
+      if (this.wire.len > maxLen) this.wire.len = Math.max(maxLen, this.wire.len - 25 * dt);
       // 좌우 선회
       this.vel.x += -rx * turn * 10 * dt; this.vel.z += -rz * turn * 10 * dt;
       // 스윙 펌핑
@@ -243,6 +303,10 @@ export class Player {
           }
         }
       }
+    } else if (this.assist > 0) {
+      // 자동 비행 중: 계산된 궤도를 그대로 따라감
+      this.vel.y -= P.G * dt;
+      this.airTime += dt;
     } else {
       this.vel.y -= P.G * dt;
       const dy = turn * P.AIR_TURN * dt;
@@ -262,9 +326,8 @@ export class Player {
       this.jumpBuf = 0; this.coyote = 0;
       const mq2 = mq || (this.ground.monster ? env.monster.topAt(this.pos.x, this.pos.z, this.pos.y + STEP_UP) : null);
       if (mq2 && this.catapultReady(mq2, env)) {
-        const T = 1.55; const [tx, ty, tz] = CATAPULT_TARGET;
-        this.vel.set((tx - this.pos.x) / T, (ty - this.pos.y + 0.5 * P.G * T * T) / T, (tz - this.pos.z) / T);
-        this.yaw = Math.atan2(-this.vel.x, -this.vel.z);
+        const [tx, ty, tz] = CATAPULT_TARGET;
+        this.flyTo(tx, ty, tz, 1.4);
         this.emit('catapult');
       } else {
         this.vel.y = P.JUMP;
@@ -288,7 +351,7 @@ export class Player {
         const vr = this.vel.dot(n); if (vr > 0) this.vel.addScaledVector(n, -vr);
       }
     }
-    const hitWall = env.colliders.resolve(this.pos, this.vel, P.RADIUS, P.HEIGHT, prevY);
+    const hitWall = env.colliders.resolve(this.pos, this.vel, P.RADIUS, P.HEIGHT, prevY, this.assist > 0 ? 'pole' : null);
     if (hitWall && this.speed < 3 && wasGrounded) this.emit('bump');
 
     const g = env.colliders.groundAt(this.pos.x, this.pos.z, this.pos.y + STEP_UP, this.ground);
@@ -305,6 +368,11 @@ export class Player {
           this.pos.y = g.y; this.vel.y = 0; this.grounded = true;
           this.emit('land', { impact, col: g.col, monster: g.monster });
           this.airTime = 0;
+          if (this.landCap < Infinity) {
+            const h = Math.hypot(this.vel.x, this.vel.z);
+            if (h > this.landCap) { this.vel.x *= this.landCap / h; this.vel.z *= this.landCap / h; }
+          }
+          this.assist = 0; this.landCap = Infinity;
         }
       } else {
         this.pos.y = g.y; this.vel.y = 0; this.grounded = true;
