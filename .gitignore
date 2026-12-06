@@ -1,0 +1,7 @@
+.claude/
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store
+# 게임은 glTF만 사용 (obj 사본은 경로가 너무 길어 제외)
+KayKit-Medieval-Hexagon-Pack-1.0-main/**/Assets/obj/
