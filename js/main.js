@@ -1,4 +1,4 @@
-// RIFTLINE 리프트라인 — 메인 (상태 관리, 입력, 카메라, 레이스 규칙, HUD)
+// RIFTLINE 리프트라인 v2 — 메인 (상태 관리, 입력, 카메라, 레이스 규칙, HUD, 온라인)
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -8,24 +8,38 @@ import { ColliderWorld } from './physics.js';
 import { KayKit } from './assets.js';
 import { World, waveHeight, makeTextSprite } from './world.js';
 import { Monster } from './monster.js';
-import { Player, PHYS } from './player.js';
+import { Player, angDiff } from './player.js';
 import { Bot, BOT_PROFILES } from './bots.js';
 import { Particles } from './fx.js';
 import { Sfx } from './audio.js';
 import { Save } from './save.js';
-import {
-  COURSE_ID, START, CHECKPOINTS, FINISH, STATIC, TENTS, RINGS, WATER_Y, DECK_Y,
-} from './course.js';
-import { makeStage, freeRules, CHAPTERS, describeStage, starsFor, STAGE_COUNT, chapterOf } from './stages.js';
+import { Net } from './net.js';
+import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y, LIGHTHOUSE } from './course.js';
+import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, chapterOf, SHARD_POOL } from './stages.js';
+import { ROUTE_GATES, BANANA_POOL, recKey } from './extras.js';
+import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider } from './characters.js';
+import { Items, ITEM_DEFS, rollItem } from './items.js';
+import { Chaser } from './chaser.js';
+import { extendWorld } from './world-ext.js';
+import { Chinatown } from './chinatown.js';
+import { Tutorial } from './tutorial.js';
+import { setupTouch } from './touch.js';
+import { Compass, headingOf, bearingTo } from './compass.js';
 
 window.__riftlineBooted = true;
 const $ = (id) => document.getElementById(id);
 const FIXED = 1 / 120;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- 렌더러 ----------
 const canvas = $('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+const COARSE = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !COARSE, powerPreference: 'high-performance' });
+const PR = [0.75, 1.0, Math.min(window.devicePixelRatio || 1, 1.75)];
+let quality = COARSE ? 1 : 2;
+renderer.setPixelRatio(PR[quality]);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -35,7 +49,6 @@ renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.3, 6000);
 camera.position.set(60, 50, 40);
-
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.42, 0.55, 0.86);
@@ -45,25 +58,28 @@ composer.addPass(new OutputPass());
 const colliders = new ColliderWorld();
 const kk = new KayKit();
 const sfx = new Sfx();
-let world, monster, player, splashFx, glowFx;
+let world, ext, monster, player, splashFx, glowFx, items, chaser, chinatown, tutorial, touch, compass, preview;
 let bots = [];
+const remotes = new Map();
 
 const game = {
-  state: 'loading', mode: 'solo', botCount: 4, difficulty: 'normal', nick: null,
-  raceTime: 0, nextCp: 0, lastCp: -1, falls: 0, paused: false, quitConfirm: false,
-  countdown: 0, lastCountShown: null, attractT: 0, visualT: 0, shake: 0, winner: null, finishTime: null,
-  wireHeldAt: -1, result: null, acc: 0, msgTimer: 0, toastTimer: 0, warnTimer: 0, hintTimer: 0,
-  rules: freeRules(), stageSel: 1, chapterIdx: -1, parcelsGot: 0,
+  state: 'loading', mode: 'solo', botCount: 4, difficulty: 'normal', nick: null, charId: 'lupi', charSel: 'lupi',
+  mapIdx: 0, raceId: 0, raceTime: 0, monsterT: 0, nextCp: 0, lastCp: -1, paused: false, quitConfirm: false,
+  countdown: 0, lastCountShown: null, attractT: 0, visualT: 0, shake: 0, winner: null, finishTime: null, result: null, acc: 0,
+  msgTimer: 0, toastTimer: 0, warnTimer: 0, hintTimer: 0, rules: freeRules(), stageSel: 1, stageNo: 1, chapterIdx: -1, chapterAmp: 0,
+  cps: [], shardsGot: 0, laps: 0, lapStart: 0, dist: 0, endlessShards: 0, lapBonus: 0, penalty: 0, shardCd: 0, endlessCh: 0,
+  netT: 0, heartT: 0, onlineRound: -1, postT: 0,
 };
-const input = { up: false, down: false, left: false, right: false, jumpPressed: false, wire: false };
+const input = { up: false, down: false, left: false, right: false, jumpPressed: false, wire: false, drift: false, nitroPressed: false, ax: 0, ay: 0 };
+const wireSrc = { key: false, mouse: false, touch: false };
 
 // ---------- UI 헬퍼 ----------
 const screens = ['loading', 'login', 'menu', 'pause', 'result', 'error'];
 function show(id, on = true) { $(id).classList.toggle('show', on); }
 function only(id) { for (const s of screens) show(s, s === id); }
 function fmt(t) {
-  if (t === null || t === undefined || !isFinite(t)) return '-:--.--';
-  t = Math.max(0, t); const m = Math.floor(t / 60); const s = t - m * 60;
+  if (t === null || t === undefined || !isFinite(t) || t < 0) return '-:--.--';
+  const m = Math.floor(t / 60); const s = t - m * 60;
   return `${m}:${s.toFixed(2).padStart(5, '0')}`;
 }
 function centerMsg(html, time = 1.4) { const el = $('center'); el.innerHTML = html; el.classList.add('show'); game.msgTimer = time; }
@@ -80,41 +96,101 @@ function showError(err) {
 // ---------- 부팅 ----------
 async function boot() {
   try {
-    setLoading(0.03, 'KayKit 항구 마을을 짓는 중…');
-    await kk.loadAll(World.modelList(), (p) => setLoading(0.03 + p * 0.8, `항구 마을을 짓는 중… ${Math.round(p * 100)}%`));
+    setLoading(0.02, '글꼴과 서버를 준비하는 중…');
+    const netP = Net.init();
+    if (document.fonts) await Promise.race([Promise.all([document.fonts.load('64px Jua'), document.fonts.load('64px "Black Han Sans"')]), wait(2500)]).catch(() => {});
+    setLoading(0.05, 'KayKit 항구 마을을 짓는 중…');
+    await kk.loadAll(World.modelList(), (p) => setLoading(0.05 + p * 0.75, `항구 마을을 짓는 중… ${Math.round(p * 100)}%`));
     if (kk.failed.length) console.warn('불러오지 못한 모델:', kk.failed);
-    setLoading(0.86, '바다와 노을을 칠하는 중…');
-    await new Promise((r) => setTimeout(r, 20));
+    setLoading(0.83, '바다와 배를 띄우는 중…');
+    await wait(20);
     world = new World(scene, renderer, colliders, kk);
     world.build();
     world.onThunder = () => sfx.thunder();
-    setChapter(0, 1);
-    setLoading(0.93, '두둥을 깨우는 중…');
-    await new Promise((r) => setTimeout(r, 20));
+    ext = extendWorld(world, scene, colliders);
+    chinatown = new Chinatown(scene, sfx); chinatown.onResult = onQuizResult;
+    items = new Items(scene);
+    chaser = new Chaser(scene);
+    initMapSelectors();
+    setChapter(game.mapIdx, CHAPTERS[game.mapIdx].amp);
+    setLoading(0.9, '두둥과 친구들을 깨우는 중…');
+    await wait(20);
     monster = new Monster(scene);
     monster.setGateLabel(makeTextSprite('등비늘 관문', { scale: 2.4, bg: 'rgba(10,80,80,0.75)', color: '#bffff6' }));
     colliders.dynamicTop = (x, z, yMax) => monster.topAt(x, z, yMax);
-    player = new Player(scene);
+    player = new Player(scene, 'lupi');
     player.place(START.x, START.y + 0.5, START.z, START.yaw);
     splashFx = new Particles(scene, 1600, false);
     glowFx = new Particles(scene, 1200, true);
+    tutorial = new Tutorial(sfx);
+    tutorial.onClose = () => { if (game.state === 'login') setTimeout(() => $('nick').focus(), 50); };
+    touch = setupTouch({ input, onLook: (dx, dy) => orbitBy(dx, dy, 0.007), onButton: onTouchButton });
+    compass = new Compass($('compass'));
+    preview = createPreview($('charPreview'));
+    setupNetHandlers();
+    setLoading(0.97, '서버 확인 중…');
+    await Promise.race([netP, wait(7000)]);
     setLoading(1, '출발 준비 완료!');
-    // 셰이더 미리 컴파일
     renderer.compile(scene, camera);
-    await new Promise((r) => setTimeout(r, 120));
+    await wait(100);
     const cur = Save.current();
     if (cur) enterMenu(cur); else enterLogin();
+    if (!Save.tutorialSeen()) tutorial.open(false);
     last = performance.now();
     requestAnimationFrame(loop);
   } catch (e) { showError(e); }
 }
 
+function setChapter(idx, amp) {
+  if (idx === game.chapterIdx && Math.abs(amp - game.chapterAmp) < 1e-3) return;
+  game.chapterIdx = idx; game.chapterAmp = amp;
+  const C = CHAPTERS[idx];
+  world.applyChapter(C, amp);
+  if (chinatown) chinatown.setVisible(!!C.chinatown);
+  camera.far = C.mist ? C.fog[2] + 80 : 6000; // 8. 안개 너머는 그리지 않아 렉을 줄인다
+  camera.updateProjectionMatrix();
+}
+
+function setQuality(q) {
+  quality = q;
+  renderer.setPixelRatio(PR[q]); composer.setPixelRatio(PR[q]);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloom.enabled = q >= 1;
+  if (world) world.sun.castShadow = q >= 1;
+}
+const perf = { acc: 0, n: 0, t: 0 };
+function perfMonitor(dt) {
+  if (game.state !== 'racing' || game.paused) return;
+  perf.acc += dt; perf.n++; perf.t += dt;
+  if (perf.t >= 3) {
+    const avg = perf.acc / perf.n; perf.acc = perf.n = perf.t = 0;
+    if (avg > 1 / 38 && quality > 0) { setQuality(quality - 1); toast('⚙ 화면 품질을 낮춰서 더 부드럽게 했어요', 2); }
+  }
+}
+
+function initMapSelectors() {
+  const opts = MAPS.map((m, i) => `<option value="${i}">${m.icon} ${m.name}</option>`).join('');
+  $('mapSel').innerHTML = opts;
+  $('rankMapSel').innerHTML = MAPS.map((m) => `<option value="${m.id}">${m.icon} ${m.name}</option>`).join('');
+  let saved = 0; try { saved = +(localStorage.getItem('riftline.map') || 0); } catch (e) { /* 무시 */ }
+  game.mapIdx = clamp(saved | 0, 0, MAPS.length - 1);
+  $('mapSel').value = game.mapIdx;
+  $('mapSel').addEventListener('change', () => {
+    game.mapIdx = +$('mapSel').value;
+    try { localStorage.setItem('riftline.map', game.mapIdx); } catch (e) { /* 무시 */ }
+    if (game.state === 'menu') { setChapter(game.mapIdx, CHAPTERS[game.mapIdx].amp); refreshMenuInfo(); }
+    $('mapSel').blur();
+  });
+}
+
 // ---------- 로그인 / 메뉴 ----------
 function enterLogin() {
   game.state = 'login'; only('login'); show('hud', false);
-  setTimeout(() => $('nick').focus(), 50);
+  updateNetState();
+  setTimeout(() => { if (!tutorial.isOpen) $('nick').focus(); }, 50);
 }
 $('pwToggle').addEventListener('click', () => { const p = $('pass'); p.type = p.type === 'password' ? 'text' : 'password'; });
+$('btnTutorialLogin').addEventListener('click', () => tutorial.open(true));
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault(); sfx.init();
   const nick = $('nick').value.trim(), pass = $('pass').value;
@@ -123,66 +199,80 @@ $('loginForm').addEventListener('submit', async (e) => {
   try {
     const r = await Save.login(nick, pass);
     if (!r.ok) { msg.textContent = r.msg; return; }
-    msg.classList.add('ok'); msg.textContent = r.created ? `새 배달원 등록 완료! 환영해요, ${r.nick}` : `다시 만나서 반가워요, ${r.nick}!`;
+    msg.classList.add('ok');
+    msg.textContent = r.created ? `새 수호대원 등록 완료! 환영해요, ${r.nick}` : `다시 만나서 반가워요, ${r.nick}!` + (r.cloud ? ' (온라인 기록을 불러왔어요)' : '');
     $('pass').value = '';
-    setTimeout(() => enterMenu(r.nick), 600);
+    setTimeout(() => { enterMenu(r.nick); if (r.created) openChar(); }, 600);
   } catch (err) { msg.textContent = '로그인 중 오류: ' + err.message; }
   finally { $('loginBtn').disabled = false; }
 });
-// 입력 중 즉시 규칙 안내
 $('nick').addEventListener('input', () => {
   const v = $('nick').value; const msg = $('loginMsg'); msg.classList.remove('ok');
-  if (v && !/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z]*$/.test(v)) msg.textContent = '닉네임은 한글 또는 영문만 쓸 수 있어요.'; else msg.textContent = '';
+  msg.textContent = v && !/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z]*$/.test(v) ? '닉네임은 한글 또는 영문만 쓸 수 있어요.' : '';
 });
 $('pass').addEventListener('input', () => {
   const v = $('pass').value; const msg = $('loginMsg'); msg.classList.remove('ok');
-  if (v && !/^[A-Za-z0-9]*$/.test(v)) msg.textContent = '비밀번호는 영문 대소문자와 숫자만 쓸 수 있어요.'; else msg.textContent = '';
+  msg.textContent = v && !/^[A-Za-z0-9]*$/.test(v) ? '비밀번호는 영문 대소문자와 숫자만 쓸 수 있어요.' : '';
 });
 
+function updateNetState() {
+  const el = $('netState');
+  el.className = 'tiny ' + (Net.enabled ? 'on' : 'off');
+  el.textContent = Net.enabled ? '🌐 온라인 서버 연결됨' : '💻 이 기기 모드 (온라인 서버 미연결)';
+  $('loginNote').textContent = Net.enabled
+    ? '🌐 온라인 서버 연결됨 — 같은 닉네임·비밀번호로 어느 기기에서든 이어서 할 수 있어요.'
+    : '처음 쓰는 닉네임이면 자동으로 계정이 만들어져요. (지금은 이 기기에만 저장돼요)';
+}
+
+function closePanels() {
+  for (const id of ['stagePanel', 'rankPanel', 'charPanel', 'onlinePanel', 'helpPanel']) $(id).classList.remove('show');
+  if (preview) preview.stop();
+}
+
+function cleanupRace() {
+  world.setBroken([]); ext.setShards([]); ext.setBarricades([]); ext.setRouteGate(null); mmShapes = null;
+  items.clear(); chaser.hide(); chinatown.closeQuiz(true); chinatown.setBuns(false); chinatown.resetQuiz(false);
+  clearBots(); world.setRingTarget(null); world.setLanding(null);
+  $('frost').classList.remove('show'); $('dangerVignette').style.opacity = 0; compass.clear();
+  $('chaserBox').classList.remove('show'); $('lapBox').classList.remove('show');
+  player.hold = false;
+}
+
 function enterMenu(nick) {
-  if (nick) game.nick = nick;
+  if (nick) { game.nick = nick; game.charId = Save.getChar(nick); }
   game.state = 'menu'; game.paused = false; game.quitConfirm = false;
-  only('menu'); show('hud', false);
-  $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show');
-  $('stagePanel').classList.remove('show');
+  only('menu'); show('hud', false); closePanels();
+  document.body.classList.remove('racing'); if (touch) touch.reset();
+  for (const k of ['up', 'down', 'left', 'right', 'drift']) input[k] = false;
   $('welcomeNick').textContent = game.nick;
-  const rec = Save.records(game.nick, COURSE_ID);
-  $('bestLine').textContent = rec.length ? `· 노을항 최고 기록 ${fmt(rec[0].time)}` : '· 아직 완주 기록이 없어요';
-  const un = Save.unlockedStage(game.nick);
-  const st = Save.stages(game.nick);
-  const totalStars = Object.values(st).reduce((a, s) => a + (s.stars || 0), 0);
-  $('stageProg').textContent = `다음 도전: STAGE ${un} · ★ ${totalStars}/${STAGE_COUNT * 3}`;
-  game.stageSel = un;
-  setChapter(chapterOf(un), CHAPTERS[chapterOf(un)].amp);
-  world.setParcels([]); world.setBroken([]);
-  clearBots();
+  $('myCharBadge').textContent = getChar(game.charId).emoji;
+  refreshMenuInfo();
+  setChapter(game.mapIdx, CHAPTERS[game.mapIdx].amp);
+  cleanupRace();
+  if (player.charId !== game.charId) player.setCharacter(game.charId);
   player.place(START.x, START.y + 0.5, START.z, START.yaw);
   player.rider.visible = false;
-  world.setRingTarget(null);
+  if (Net.room) openOnline();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
-function renderRecords() {
-  const rec = Save.records(game.nick, COURSE_ID);
-  const t = $('recordsTable');
-  if (!rec.length) t.innerHTML = '<tr><td>아직 기록이 없어요. 첫 배달에 도전해 보세요!</td></tr>';
-  else t.innerHTML = '<tr><th>순위</th><th>기록</th><th>모드</th><th>날짜</th></tr>' + rec.map((r, i) => `<tr><td>${i + 1}</td><td>${fmt(r.time)}</td><td>${r.mode === 'vs' ? '대전' : '기록전'}${r.express ? ' 🚚' : ''}</td><td>${new Date(r.date).toLocaleDateString('ko-KR')}</td></tr>`).join('');
-  const b = Save.badges(game.nick);
-  $('badgeLine').textContent = b[COURSE_ID + ':express'] ? '🚚 도전 ‘항구 특급’ 달성!' : '🚚 도전 ‘항구 특급’: 한 번도 물에 빠지지 않고 완주하기 (미달성)';
+
+function refreshMenuInfo() {
+  const M = MAPS[game.mapIdx];
+  const rec = Save.records(game.nick, recKey(M.id));
+  $('bestLine').textContent = rec.length ? `· ${M.icon} ${M.name} 최고 기록 ${fmt(rec[0].time)}` : `· ${M.icon} ${M.name} 첫 기록에 도전해요!`;
+  const un = Save.unlockedStage(game.nick, STAGE_COUNT);
+  const st = Save.stages(game.nick);
+  const total = Object.values(st).reduce((a, s) => a + (s.stars || 0), 0);
+  $('stageProg').textContent = `다음 도전: STAGE ${un} · ★ ${total}/${STAGE_COUNT * 3}`;
+  game.stageSel = un;
+  updateNetState();
 }
+
 // ---------- 스테이지 선택 ----------
-function setChapter(idx, amp) {
-  if (idx === game.chapterIdx && Math.abs(amp - (game.chapterAmp || 0)) < 1e-3) return;
-  game.chapterIdx = idx; game.chapterAmp = amp;
-  world.applyChapter(CHAPTERS[idx], amp);
-}
 function starText(n) { return '★'.repeat(n) + '☆'.repeat(3 - n); }
-function openStages() {
-  $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show');
-  renderStageGrid(); selectStage(game.stageSel);
-  $('stagePanel').classList.add('show');
-}
+function openStages() { closePanels(); renderStageGrid(); selectStage(game.stageSel); $('stagePanel').classList.add('show'); }
 function renderStageGrid() {
-  const st = Save.stages(game.nick); const un = Save.unlockedStage(game.nick);
+  const st = Save.stages(game.nick); const un = Save.unlockedStage(game.nick, STAGE_COUNT);
   const total = Object.values(st).reduce((a, s) => a + (s.stars || 0), 0);
   $('stageTotal').textContent = `★ ${total} / ${STAGE_COUNT * 3} · 깬 단계 ${Object.values(st).filter((s) => s.stars > 0).length} / ${STAGE_COUNT}`;
   let html = '';
@@ -198,7 +288,7 @@ function renderStageGrid() {
   $('stageGrid').innerHTML = html;
   $('stageGrid').querySelectorAll('.sbtn').forEach((b) => b.addEventListener('click', () => {
     const n = +b.dataset.stage;
-    if (n > Save.unlockedStage(game.nick)) { sfx.warn(); toastMenu(`STAGE ${n - 1}을(를) 먼저 깨야 열려요!`); return; }
+    if (n > Save.unlockedStage(game.nick, STAGE_COUNT)) { sfx.warn(); toastMenu(`STAGE ${n - 1}을(를) 먼저 깨야 열려요!`); return; }
     sfx.click(); selectStage(n);
   }));
 }
@@ -213,71 +303,310 @@ function selectStage(n) {
   $('sbRules').innerHTML = describeStage(R).map((l) => `<li>${l}</li>`).join('');
   setChapter(R.chapter, R.amp);
 }
-$('btnStage').addEventListener('click', () => { sfx.init(); sfx.click(); openStages(); });
-$('btnStageGo').addEventListener('click', () => { sfx.init(); sfx.click(); startStage(game.stageSel); });
 function startStage(n) { game.stageNo = n; startRace('stage', makeStage(n)); }
 
-$('btnSolo').addEventListener('click', () => { sfx.init(); sfx.click(); startRace('solo'); });
+// ---------- 18. 캐릭터 고르기 ----------
+function openChar() {
+  closePanels(); game.charSel = game.charId;
+  renderCharGrid(); selectChar(game.charSel);
+  $('charPanel').classList.add('show'); preview.start();
+}
+function renderCharGrid() {
+  $('charGrid').innerHTML = CHARACTERS.map((c) => `<button class="cbtn ${c.id === game.charSel ? 'sel' : ''} ${c.id === game.charId ? 'mine' : ''}" data-c="${c.id}"><span class="em">${c.emoji}</span>${c.name}<small>${c.id === game.charId ? '✔ 사용 중' : c.ability.name.split(' ').slice(1).join(' ')}</small></button>`).join('');
+  $('charGrid').querySelectorAll('.cbtn').forEach((b) => b.addEventListener('click', () => { sfx.init(); sfx.click(); selectChar(b.dataset.c); }));
+}
+function selectChar(id) {
+  game.charSel = id; const c = getChar(id);
+  $('charGrid').querySelectorAll('.cbtn').forEach((b) => b.classList.toggle('sel', b.dataset.c === id));
+  $('charName').textContent = `${c.emoji} ${c.name}`;
+  $('charDesc').textContent = c.desc;
+  $('charStats').innerHTML = STAT_LABELS.map(([k, l]) => `<div class="stat-row"><span>${l}</span><div class="stat-bar"><i style="width:${c.stats[k] * 20}%"></i></div><b>${c.stats[k]}</b></div>`).join('');
+  $('charAbility').innerHTML = `<b>${c.ability.name}</b><br>${c.ability.text}`;
+  $('btnCharPick').textContent = id === game.charId ? '✔ 지금 쓰고 있는 캐릭터예요' : `${c.name}(으)로 할래요!`;
+  preview.show(c);
+}
+$('btnCharPick').addEventListener('click', () => {
+  sfx.init(); sfx.pickup();
+  game.charId = game.charSel; Save.setChar(game.nick, game.charId);
+  player.setCharacter(game.charId); player.rider.visible = false;
+  $('myCharBadge').textContent = getChar(game.charId).emoji;
+  renderCharGrid(); selectChar(game.charId);
+});
+
+// ---------- 20. 랭킹 TOP 20 ----------
+let rankTab = 'time';
+function openRank() { closePanels(); $('rankMapSel').value = MAPS[game.mapIdx].id; $('rankPanel').classList.add('show'); showRank(rankTab); }
+function rankRows(list, higher) {
+  if (!list.length) return '<tr><td>아직 기록이 없어요. 첫 번째 주인공이 되어 보세요!</td></tr>';
+  const medal = ['🥇', '🥈', '🥉'];
+  return `<tr><th>순위</th><th>닉네임</th><th>${higher ? '점수' : '기록'}</th>${higher ? '<th>바퀴</th>' : ''}</tr>` + list.map((x, i) => `<tr class="${i < 3 ? 'top' + (i + 1) : ''} ${x.nick === game.nick ? 'hl' : ''}"><td>${medal[i] || i + 1}</td><td>${getChar(x.char || 'lupi').emoji} ${esc(x.nick)}</td><td>${higher ? Math.round(x.v).toLocaleString() + '점' : fmt(x.v)}</td>${higher ? `<td>${x.laps == null ? '-' : x.laps}</td>` : ''}</tr>`).join('');
+}
+async function showRank(tab) {
+  rankTab = tab;
+  $('rankTabTime').classList.toggle('on', tab === 'time'); $('rankTabEndless').classList.toggle('on', tab === 'endless'); $('rankTabMine').classList.toggle('on', tab === 'mine');
+  $('rankMapSel').style.display = tab === 'endless' ? 'none' : '';
+  const mapId = $('rankMapSel').value; const key = recKey(mapId);
+  const b = Save.badges(game.nick);
+  $('badgeLine').textContent = b[key + ':express'] ? '💧 도전 ‘보송보송’(한 번도 안 빠지고 완주) 달성!' : '💧 도전 ‘보송보송’: 한 번도 물에 빠지지 않고 완주하기';
+  if (tab === 'mine') {
+    $('rankSource').textContent = '🙋 내 개인 기록 TOP 5 (위: 고른 맵 기록 · 아래: 끝없는 파도)';
+    const rec = Save.records(game.nick, key); const en = Save.endless(game.nick);
+    let h = rec.length ? '<tr><th>순위</th><th>기록</th><th>모드</th><th>날짜</th></tr>' + rec.map((r, i) => `<tr><td>${i + 1}</td><td>${fmt(r.time)}</td><td>${{ vs: '대전', online: '온라인', solo: '기록전' }[r.mode] || '기록전'}${r.express ? ' 💧' : ''}</td><td>${new Date(r.date).toLocaleDateString('ko-KR')}</td></tr>`).join('') : '<tr><td>이 맵 기록이 아직 없어요.</td></tr>';
+    h += en.length ? '<tr><th>🌊</th><th>점수</th><th>바퀴</th><th>날짜</th></tr>' + en.map((r, i) => `<tr><td>${i + 1}</td><td>${r.score.toLocaleString()}점</td><td>${r.laps}</td><td>${new Date(r.date).toLocaleDateString('ko-KR')}</td></tr>`).join('') : '';
+    $('rankTable').innerHTML = h; return;
+  }
+  const higher = tab === 'endless';
+  const board = higher ? 'endless' : 'time_' + mapId;
+  $('rankTable').innerHTML = '<tr><td>불러오는 중…</td></tr>';
+  let list = await Net.top(board, 20, higher);
+  if (rankTab !== tab) return;
+  if (list) $('rankSource').textContent = '🌐 모든 기기·모든 학생 랭킹 (온라인 서버)';
+  else {
+    list = Save.localTop(higher ? 'endless' : 'records', key, 20);
+    $('rankSource').textContent = '💻 이 기기에서 플레이한 친구들의 랭킹이에요. 온라인 서버를 연결하면 모든 기기의 랭킹이 나와요.';
+  }
+  $('rankTable').innerHTML = rankRows(list, higher);
+}
+$('rankTabTime').addEventListener('click', () => showRank('time'));
+$('rankTabEndless').addEventListener('click', () => showRank('endless'));
+$('rankTabMine').addEventListener('click', () => showRank('mine'));
+$('rankMapSel').addEventListener('change', () => showRank(rankTab));
+
+// ---------- 14. 온라인 대전 ----------
+function openOnline() { closePanels(); $('onlinePanel').classList.add('show'); renderOnline(); }
+function renderOnline() {
+  const off = !Net.enabled;
+  $('onlineOff').innerHTML = off ? `⚠ 온라인 서버가 아직 연결되지 않았어요. 선생님이 <b>js/firebase-config.js</b>를 채우면 열려요. 그동안은 🤖 컴퓨터 대전을 즐겨요!${Net.error && Net.error !== '서버 설정 없음' ? '<br>(오류: ' + esc(Net.error) + ')' : ''}` : '';
+  $('onlineLobby').classList.toggle('hide', off || !!Net.room);
+  $('roomView').classList.toggle('show', !!Net.room);
+  if (!Net.room) return;
+  const meta = Net.room.meta || {}; const m = MAPS[chapterIndexById(meta.map)];
+  $('roomCode').textContent = Net.room.code;
+  $('roomMap').textContent = `맵: ${m.icon} ${m.name} · 방장이 메뉴의 맵을 바꾸고 시작하면 그 맵으로 달려요`;
+  const list = Net.playerList();
+  $('roomPlayers').innerHTML = list.map((p, i) => `<li class="${p.pid === Net.pid ? 'me' : ''}">${i === 0 ? '👑 ' : ''}${getChar(p.char).emoji} ${esc(p.nick)}${p.pid === Net.pid ? ' (나)' : ''}</li>`).join('');
+  const host = Net.isHost();
+  $('btnRoomStart').disabled = !host;
+  $('btnRoomStart').textContent = host ? `🏁 경주 시작 (${list.length}명)` : '⏳ 방장이 시작하면 출발해요';
+}
+$('btnCreateRoom').addEventListener('click', async () => {
+  sfx.init(); $('roomMsg').textContent = '방을 만드는 중…';
+  try { await Net.createRoom({ nick: game.nick, char: game.charId }, MAPS[game.mapIdx].id); $('roomMsg').textContent = ''; updateRemoteRoster(); renderOnline(); }
+  catch (e) { $('roomMsg').textContent = e.message; }
+});
+async function joinRoom() {
+  sfx.init(); $('roomMsg').textContent = '들어가는 중…';
+  try { await Net.joinRoom($('joinCode').value, { nick: game.nick, char: game.charId }); $('roomMsg').textContent = ''; updateRemoteRoster(); renderOnline(); }
+  catch (e) { $('roomMsg').textContent = e.message; }
+}
+$('btnJoinRoom').addEventListener('click', joinRoom);
+$('joinCode').addEventListener('keydown', (e) => { if (e.code === 'Enter') { e.preventDefault(); joinRoom(); } });
+$('btnRoomStart').addEventListener('click', async () => {
+  if (!Net.isHost()) return;
+  sfx.init(); $('roomMsg').textContent = '';
+  try { await Net.startRound(MAPS[game.mapIdx].id); } catch (e) { $('roomMsg').textContent = e.message; }
+});
+$('btnRoomLeave').addEventListener('click', () => { Net.leaveRoom(); clearRemotes(); renderOnline(); });
+
+function setupNetHandlers() {
+  Net.handlers.players = () => { updateRemoteRoster(); if ($('onlinePanel').classList.contains('show')) renderOnline(); };
+  Net.handlers.meta = (m) => {
+    if ($('onlinePanel').classList.contains('show')) renderOnline();
+    if (m && m.state === 'countdown' && m.round !== game.onlineRound && Net.now() < m.startAt + 1500 && game.nick && (game.state === 'menu' || game.state === 'finished')) startOnlineRace(m);
+  };
+  Net.handlers.live = (v) => onLive(v);
+  Net.handlers.results = () => { if (game.state === 'finished' && game.mode === 'online' && game.result) renderOnlineResults(); };
+  Net.handlers.event = (e) => onNetEvent(e);
+  Net.handlers.closed = () => { toast('방이 사라졌어요', 2); Net.leaveRoom(); clearRemotes(); if (game.state === 'menu') renderOnline(); };
+}
+function startOnlineRace(m) {
+  game.onlineRound = m.round;
+  const ch = chapterIndexById(m.map); game.mapIdx = ch; $('mapSel').value = ch;
+  startRace('online', freeRules(ch, { noBananas: true }));
+  game.countdown = Math.max(0.6, (m.startAt - Net.now()) / 1000 + 0.5);
+}
+function onNetEvent(e) {
+  if (game.mode !== 'online' || game.state === 'menu') return;
+  if (e.type === 'banana') items.addBanana(e.x, e.y, e.z, { id: e.id, owner: e.by, life: 30 });
+  else if (e.type === 'bananaGone') items.removeBanana(e.id);
+}
+
+// 다른 기기 친구들 (보이는 모습)
+function ensureRemote(pid, p) {
+  let r = remotes.get(pid);
+  const ch = (p && p.char) || 'lupi';
+  if (r && r.char !== ch) { removeRemote(pid); r = null; }
+  if (!r) {
+    const rider = buildRider(ch); rider.visible = false; scene.add(rider);
+    const tag = makeTextSprite((p && p.nick) || '친구', { scale: 0.034, bg: 'rgba(20,70,140,0.75)' });
+    tag.material.sizeAttenuation = false; tag.position.y = 3.0; rider.add(tag);
+    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6), new THREE.MeshBasicMaterial({ color: 0x9ff8ff })); wire.visible = false; scene.add(wire);
+    r = { pid, nick: (p && p.nick) || '친구', char: ch, rider, wire, pos: new THREE.Vector3(0, -100, 0), yaw: 0, cur: null, recv: 0, speed: 0, weight: statsOf(ch).weight, visible: false, time: 0, st: 0 };
+    remotes.set(pid, r);
+  }
+  return r;
+}
+function removeRemote(pid) { const r = remotes.get(pid); if (!r) return; scene.remove(r.rider); scene.remove(r.wire); remotes.delete(pid); }
+function clearRemotes() { for (const pid of [...remotes.keys()]) removeRemote(pid); }
+function updateRemoteRoster() {
+  if (!Net.room) { clearRemotes(); return; }
+  const players = Net.room.players || {};
+  for (const [pid, p] of Object.entries(players)) if (pid !== Net.pid) ensureRemote(pid, p);
+  for (const pid of [...remotes.keys()]) if (!players[pid]) removeRemote(pid);
+}
+function onLive(v) {
+  for (const [pid, d] of Object.entries(v || {})) {
+    if (pid === Net.pid || !d) continue;
+    const pl = Net.room && Net.room.players ? Net.room.players[pid] : null;
+    const r = remotes.get(pid) || (pl ? ensureRemote(pid, pl) : null);
+    if (!r) continue;
+    if (!r.cur) r.pos.set(d.x, d.y, d.z);
+    r.cur = d; r.recv = performance.now();
+  }
+}
+const _rv = new THREE.Vector3(), _ru = new THREE.Vector3(0, 1, 0), _rh = new THREE.Vector3();
+function updateRemotes(dt) {
+  const showAll = game.mode === 'online' && (game.state === 'racing' || game.state === 'countdown' || game.state === 'finished');
+  for (const r of remotes.values()) {
+    r.visible = showAll && !!r.cur && performance.now() - r.recv < 5000;
+    r.rider.visible = r.visible;
+    if (!r.visible) { r.wire.visible = false; continue; }
+    const d = r.cur; const age = Math.min(0.25, (performance.now() - r.recv) / 1000);
+    const tx = d.x + (d.vx || 0) * age, tz = d.z + (d.vz || 0) * age;
+    if (Math.hypot(tx - r.pos.x, tz - r.pos.z) > 25) r.pos.set(tx, d.y, tz);
+    const k = 1 - Math.exp(-dt * 12);
+    r.pos.x += (tx - r.pos.x) * k; r.pos.y += (d.y - r.pos.y) * k; r.pos.z += (tz - r.pos.z) * k;
+    r.yaw += angDiff(d.yaw || 0, r.yaw) * k;
+    r.speed = d.s || 0; r.st = d.st || 0; r.time += dt;
+    r.weight = statsOf(r.char).weight * (d.g ? 3 : 1);
+    r.rider.position.copy(r.pos); r.rider.rotation.y = r.yaw; r.rider.scale.setScalar(d.g ? 2 : 1);
+    poseRider(r.rider, { time: r.time, lean: d.l || 0, pitch: 0, crouch: Math.min(0.8, r.speed / 30), wire: !!d.wr, air: !!d.a, speed: r.speed, throttle: r.speed > 1 ? 1 : 0, boost: !!d.b });
+    const ring = d.wr ? world.rings.find((x) => x.id === d.wr) : null;
+    if (ring) {
+      _rh.set(0.35, 2.4, 0).applyAxisAngle(_ru, r.yaw).add(r.pos);
+      _rv.subVectors(ring.pos, _rh); const len = _rv.length();
+      r.wire.visible = true; r.wire.position.copy(_rh).addScaledVector(_rv, 0.5); r.wire.scale.set(1, len, 1);
+      r.wire.quaternion.setFromUnitVectors(_ru, _rv.multiplyScalar(1 / (len || 1)));
+    } else r.wire.visible = false;
+  }
+}
+function sendLive() {
+  const p = player; const q = (v) => Math.round(v * 100) / 100;
+  Net.sendLive({
+    x: q(p.pos.x), y: q(p.pos.y), z: q(p.pos.z), yaw: q(p.yaw), l: q(p.lean), s: q(p.speed), vx: q(p.vel.x), vz: q(p.vel.z),
+    wr: p.wire ? p.wire.ring.id : '', a: p.grounded ? 0 : 1, b: p.boost > 0 ? 1 : 0, g: p.giant > 0 ? 1 : 0,
+    st: p.state === 'drowned' ? 1 : 0, cp: game.nextCp, fin: game.state === 'finished' ? 1 : 0, t: Date.now(),
+  });
+}
+
+// ---------- 메뉴 버튼 ----------
+$('btnStage').addEventListener('click', () => { sfx.init(); sfx.click(); openStages(); });
+$('btnStageGo').addEventListener('click', () => { sfx.init(); sfx.click(); startStage(game.stageSel); });
+$('btnSolo').addEventListener('click', () => { sfx.init(); sfx.click(); startRace('solo', freeRules(game.mapIdx, { chaser: $('soloChaser').checked })); });
+$('btnEndless').addEventListener('click', () => { sfx.init(); sfx.click(); startRace('endless', endlessRules(game.mapIdx)); });
 $('btnVs').addEventListener('click', () => {
   sfx.init(); sfx.click();
-  game.botCount = parseInt($('vsCount').value, 10) - 1; game.difficulty = $('vsDiff').value; startRace('vs');
+  game.botCount = parseInt($('vsCount').value, 10) - 1; game.difficulty = $('vsDiff').value;
+  startRace('vs', freeRules(game.mapIdx, {}));
 });
-$('btnRecords').addEventListener('click', () => { sfx.init(); renderRecords(); $('helpPanel').classList.remove('show'); $('stagePanel').classList.remove('show'); $('recordsPanel').classList.toggle('show'); });
-$('btnHelp').addEventListener('click', () => { sfx.init(); $('recordsPanel').classList.remove('show'); $('stagePanel').classList.remove('show'); $('helpPanel').classList.toggle('show'); });
+$('btnOnline').addEventListener('click', () => { sfx.init(); sfx.click(); openOnline(); });
+$('btnRank').addEventListener('click', () => { sfx.init(); openRank(); });
+$('btnChar').addEventListener('click', () => { sfx.init(); openChar(); });
+$('btnTutorial').addEventListener('click', () => { closePanels(); tutorial.open(true); });
+$('btnHelp').addEventListener('click', () => { sfx.init(); const on = $('helpPanel').classList.contains('show'); closePanels(); $('helpPanel').classList.toggle('show', !on); });
 $('btnMute').addEventListener('click', () => { sfx.init(); toggleMute(); });
-$('btnLogout').addEventListener('click', () => { Save.logout(); game.nick = null; enterLogin(); });
-document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('.panel').classList.remove('show')));
+$('btnLogout').addEventListener('click', () => { Net.leaveRoom(); clearRemotes(); Save.logout(); game.nick = null; closePanels(); enterLogin(); });
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { b.closest('.panel').classList.remove('show'); if (!$('charPanel').classList.contains('show')) preview.stop(); }));
 $('btnResume').addEventListener('click', () => resume());
+$('btnRestart2').addEventListener('click', () => { show('pause', false); game.paused = false; retryRace(); });
 $('btnQuit').addEventListener('click', () => quitRace());
 $('btnRetry').addEventListener('click', () => retryRace());
 $('btnMenu').addEventListener('click', () => enterMenu());
 $('btnNext').addEventListener('click', () => nextStage());
 $('btnStages').addEventListener('click', () => { enterMenu(); game.stageSel = game.stageNo || game.stageSel; openStages(); });
-function retryRace() { if (game.mode === 'stage') startStage(game.stageNo); else startRace(game.mode); }
+$('hbPause').addEventListener('click', () => { sfx.init(); if (game.paused) resume(); else pause(); });
+$('hbRestart').addEventListener('click', () => { sfx.init(); if (game.mode === 'online') { toast('온라인 경주는 처음부터 다시 할 수 없어요. R로 체크포인트 복귀!', 2.2); return; } retryRace(); });
+$('hbExit').addEventListener('click', () => { sfx.init(); askQuit(); });
+
+function retryRace() {
+  if (game.mode === 'stage') startStage(game.stageNo);
+  else if (game.mode === 'endless') startRace('endless', endlessRules(game.mapIdx));
+  else if (game.mode === 'online') enterMenu();
+  else startRace(game.mode, freeRules(game.mapIdx, { chaser: game.mode === 'solo' && $('soloChaser').checked }));
+}
 function nextStage() { if (game.mode === 'stage' && game.stageNo < STAGE_COUNT) startStage(game.stageNo + 1); else retryRace(); }
 function toggleMute() { sfx.setMuted(!sfx.muted); $('btnMute').textContent = sfx.muted ? '🔇 소리 꺼짐' : '🔊 소리 켜짐'; toast(sfx.muted ? '소리 끔' : '소리 켬', 1); }
 
 // ---------- 레이스 ----------
 function clearBots() { for (const b of bots) scene.remove(b.rider); bots = []; }
 
+function buildCps(R) {
+  const list = [];
+  for (const c of CHECKPOINTS) {
+    list.push({ id: c.id, name: c.name, kind: 'line', monster: !!c.monster, center: c.center || null, z: c.center ? c.center[2] : null, respawn: c.respawn });
+    if (c.id === 'scale' && R.route && ROUTE_GATES[R.route]) {
+      const g = ROUTE_GATES[R.route];
+      list.push({ id: g.id, name: g.name, kind: 'zone', center: g.center, r: g.r, respawn: g.respawn, gate: g });
+    }
+  }
+  return list;
+}
+
 function startRace(mode, rules) {
-  game.mode = mode;
-  const R = game.rules = rules || freeRules();
-  game.parcelsGot = 0;
+  closePanels();
+  game.mode = mode; const R = game.rules = rules;
+  game.raceId++;
   game.state = 'countdown'; game.countdown = 3.5; game.lastCountShown = null;
-  game.raceTime = 0; game.nextCp = 0; game.lastCp = -1; game.falls = 0; game.paused = false; game.quitConfirm = false;
-  game.winner = null; game.finishTime = null; game.result = null; game.acc = 0; game.wireHeldAt = -1; game.postT = 0; game.shiftTold = false; wireSrc.key = wireSrc.mouse = false; input.wire = false;
+  game.raceTime = 0; game.monsterT = 0; game.nextCp = 0; game.lastCp = -1; game.paused = false; game.quitConfirm = false;
+  game.winner = null; game.finishTime = null; game.result = null; game.acc = 0; game.postT = 0; game.shiftTold = false;
+  game.shardsGot = 0; game.laps = 0; game.lapStart = 0; game.dist = 0; game.endlessShards = 0; game.lapBonus = 0; game.penalty = 0;
+  game.shardCd = 1; game.netT = 0; game.heartT = 0; game.endlessCh = R.chapter;
+  game.cps = buildCps(R);
+  for (const k of ['up', 'down', 'left', 'right', 'drift', 'wire', 'jumpPressed', 'nitroPressed']) input[k] = false;
+  input.ax = 0; input.ay = 0; wireSrc.key = wireSrc.mouse = wireSrc.touch = false;
   only(null); show('hud', true);
-  for (const s of screens) show(s, false);
-  $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show'); $('stagePanel').classList.remove('show');
+  document.body.classList.add('racing');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   setChapter(R.chapter, R.amp);
-  world.setBroken(R.broken); world.setParcels(R.parcels);
+  world.setBroken(R.broken || []);
+  ext.setShards(R.shards || []);
+  ext.setBarricades(R.barricades || []); mmShapes = null;
+  items.setup(!!R.items, R.bananas || []);
+  const rg = game.cps.find((c) => c.gate); ext.setRouteGate(rg ? rg.gate : null);
+  chinatown.setBuns(!!R.buns); chinatown.resetQuiz(!!R.quiz, !!R.endless);
+  chaser.reset(!!R.chaser, { speed: R.chaserSpeed, accel: R.chaserAccel, delay: 6, max: 25 });
   monster.setSchedule(R.monster); monster.first = true; monster.update(0, FIXED); monster.update(0, FIXED);
+  if (player.charId !== game.charId) player.setCharacter(game.charId);
+  player.resetRace();
   player.place(START.x, START.y + 0.5, START.z, START.yaw);
-  player.falls = 0; player.events.length = 0; player.rider.visible = true;
+  player.rider.visible = true;
   clearBots();
+  const routeFor = R.route === 'market' ? 'wide' : R.route === 'crane' ? 'short' : null;
   if (mode === 'vs') {
-    for (let i = 0; i < game.botCount; i++) bots.push(new Bot(scene, BOT_PROFILES[i], i + (i >= 2 ? 1 : 0), game.difficulty));
+    for (let i = 0; i < game.botCount; i++) bots.push(new Bot(scene, BOT_PROFILES[i], i + (i >= 2 ? 1 : 0), game.difficulty, 1, null));
   } else if (R.rival) {
-    for (let i = 0; i < R.rival.count; i++) bots.push(new Bot(scene, BOT_PROFILES[i], i + (i >= 2 ? 1 : 0), R.rival.diff, R.rival.speedMul));
+    for (let i = 0; i < R.rival.count; i++) bots.push(new Bot(scene, BOT_PROFILES[i], i + (i >= 2 ? 1 : 0), R.rival.diff, R.rival.speedMul, routeFor));
   }
-  const racing = mode === 'vs' || !!R.rival;
+  if (R.endless) for (let i = 0; i < 6; i++) spawnEndlessShard();
+  const racing = mode === 'vs' || mode === 'online' || !!R.rival;
   $('rankBox').classList.toggle('show', racing);
-  $('express').style.display = mode === 'stage' ? 'none' : '';
+  $('express').style.display = mode === 'solo' || mode === 'vs' || mode === 'online' ? '' : 'none';
   $('stageInfo').classList.toggle('show', mode === 'stage');
-  $('stageLbl').textContent = mode === 'stage' ? `STAGE ${R.stage} · ${CHAPTERS[R.chapter].icon} ${R.chapterName}` : '';
-  $('express').classList.remove('fail'); $('express').textContent = '🚚 항구 특급 도전 중 (물에 빠짐 0회)';
-  updateStageInfo();
-  buildCpBar(); updatePillar();
-  snapCamera();
+  $('lapBox').classList.toggle('show', !!R.endless);
+  $('timerLbl').textContent = R.endless ? '달린 시간' : '남은 시간';
+  const C = CHAPTERS[R.chapter];
+  $('stageLbl').textContent = mode === 'stage' ? `STAGE ${R.stage} · ${C.icon} ${R.chapterName}` : R.endless ? `🌊 끝없는 파도 · ${C.icon} ${C.name}` : mode === 'online' ? `🌐 온라인 ${Net.room ? Net.room.code + '번 방' : ''} · ${C.icon} ${C.name}` : `${C.icon} ${C.name}`;
+  $('express').classList.remove('fail'); $('express').textContent = '💧 보송보송 도전 중 (물에 빠짐 0회)';
+  $('frost').classList.remove('show');
+  updateStageInfo(); buildCpBar(); updatePillar(); updateItemHud(false);
+  updateCamera(0, true);
   sfx.init();
 }
 
 function updateStageInfo() {
   const R = game.rules; if (game.mode !== 'stage') return;
   const parts = [];
-  if (R.parcels.length) parts.push(`📦 소포 ${game.parcelsGot}/${R.parcels.length}`);
+  if (R.shards.length) parts.push(`✨ 등불 조각 ${game.shardsGot}/${R.shards.length}`);
   if (R.maxFalls !== Infinity) {
     const left = R.maxFalls - player.falls;
     parts.push(R.maxFalls === 0 ? '<span class="bad">🌊 빠지면 실패!</span>' : `<span class="${left <= 0 ? 'bad' : ''}">🌊 남은 기회 ${Math.max(0, left)}</span>`);
@@ -287,42 +616,45 @@ function updateStageInfo() {
 }
 
 function buildCpBar() {
-  const names = [...CHECKPOINTS.map((c) => c.name), FINISH.name];
+  const names = [...game.cps.map((c) => (c.gate ? '🚩 ' : '') + c.name), FINISH.name];
   $('cpBar').innerHTML = names.map((n, i) => `<span class="cp ${i < game.nextCp ? 'done' : i === game.nextCp ? 'next' : ''}">${i < game.nextCp ? '✔ ' : ''}${n}</span>`).join('<span class="arr">›</span>');
 }
 
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _tmp = new THREE.Vector3(), _proj = new THREE.Vector3();
 function cpCenter(i, out) {
   out = out || new THREE.Vector3();
-  if (i >= CHECKPOINTS.length) return out.set(...FINISH.center);
-  const c = CHECKPOINTS[i];
+  if (i >= game.cps.length) return out.set(FINISH.center[0], FINISH.center[1], FINISH.center[2]);
+  const c = game.cps[i];
   if (c.monster) return monster.surfacePoint(monster.gateS, 0, out);
-  return out.set(...c.center);
+  return out.set(c.center[0], c.center[1], c.center[2]);
 }
 function updatePillar() {
   const i = game.nextCp; const p = cpCenter(i);
-  const name = i < CHECKPOINTS.length ? CHECKPOINTS[i].name : FINISH.name + ' (착지!)';
-  world.setPillar(p, `다음: ${name}`, i >= CHECKPOINTS.length ? 0xff9f43 : 0xffd24a);
+  const name = i < game.cps.length ? game.cps[i].name : FINISH.name + ' (착지!)';
+  world.setPillar(p, `다음: ${name}`, i >= game.cps.length ? 0xff9f43 : game.cps[i].gate ? 0x7dffb0 : 0xffd24a);
 }
+function updatePillarPos() { const c = game.cps[game.nextCp]; if (c && c.monster) world.pillar.position.copy(cpCenter(game.nextCp, _c)); }
 
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+// 7·17. 관문 판정: 줄(z)을 어디로든 넘으면 통과 (위·옆·괴수 등·부두 모두 인정)
 function checkGate(prev, cur) {
-  if (game.nextCp >= CHECKPOINTS.length) return;
-  const c = CHECKPOINTS[game.nextCp];
-  let center, dir;
-  if (c.monster) { center = monster.surfacePoint(monster.gateS, 0, _a); dir = monster.tangentAt(monster.gateS, _b); dir.y = 0; dir.normalize(); }
-  else { center = _a.set(...c.center); dir = _b.set(...c.dir).normalize(); }
-  const dp = (prev.x - center.x) * dir.x + (prev.z - center.z) * dir.z;
-  const dc = (cur.x - center.x) * dir.x + (cur.z - center.z) * dir.z;
-  if (!(dp < 0 && dc >= 0)) return;
-  const lat = Math.abs((cur.x - center.x) * -dir.z + (cur.z - center.z) * dir.x);
-  const dy = cur.y - center.y;
-  if (lat <= c.halfWidth && dy >= c.yMin && dy <= c.yMax) passCheckpoint(game.nextCp);
+  const i = game.nextCp; if (i >= game.cps.length) return;
+  const c = game.cps[i];
+  if (c.kind === 'line') {
+    const z = c.monster ? monster.surfacePoint(monster.gateS, 0, _a).z : c.z;
+    if (cur.z <= z && (prev.z > z || cur.z < z - 3)) passCheckpoint(i);
+  } else {
+    const dx = cur.x - c.center[0], dz = cur.z - c.center[2];
+    if (dx * dx + dz * dz < c.r * c.r && cur.y > c.center[1] - 6 && cur.y < c.center[1] + 30) passCheckpoint(i);
+  }
 }
 function passCheckpoint(i) {
+  const c = game.cps[i];
   game.lastCp = i; game.nextCp = i + 1;
   sfx.checkpoint();
-  if (CHECKPOINTS[i].id === 'bell') { world.ringBell(); sfx.bell(); }
-  centerMsg(`✔ ${CHECKPOINTS[i].name}<small>${fmt(game.raceTime)} · 다음: ${i + 1 < CHECKPOINTS.length ? CHECKPOINTS[i + 1].name : FINISH.name}</small>`, 1.6);
+  if (c.id === 'bell') { world.ringBell(); sfx.bell(); }
+  if (c.gate) ext.setRouteGate(c.gate, true);
+  const nextName = i + 1 < game.cps.length ? game.cps[i + 1].name : FINISH.name;
+  centerMsg(`✔ ${c.name}<small>${game.rules.endless ? '' : fmt(game.raceTime) + ' · '}다음: ${nextName}</small>`, 1.6);
   glowFx.burst(player.pos.x, player.pos.y + 1.5, player.pos.z, 60, [0xffd24a, 0x4ff3e3, 0xffffff], 12, 1.2, 0.5, 4);
   buildCpBar(); updatePillar();
 }
@@ -330,10 +662,11 @@ function passCheckpoint(i) {
 function respawnPoint() {
   const i = game.lastCp;
   if (i < 0) return { x: START.x, y: START.y + 0.5, z: START.z, yaw: START.yaw };
-  const c = CHECKPOINTS[i];
+  const c = game.cps[i];
   if (c.monster) {
     const ph = monster.state.phase;
-    if (monster.submerged || ph === 'inhale' || ph === 'rise' || ph === 'tremble' || ph === 'shake') return c.respawn.alt;
+    const alt = CHECKPOINTS[0].respawn.alt;
+    if (monster.submerged || ph === 'inhale' || ph === 'rise' || ph === 'tremble' || ph === 'shake') return alt;
     const p = monster.surfacePoint(monster.gateS - 0.025, 0, new THREE.Vector3());
     const t = monster.tangentAt(monster.gateS);
     return { x: p.x, y: p.y + 0.3, z: p.z, yaw: Math.atan2(-t.x, -t.z) };
@@ -343,56 +676,128 @@ function respawnPoint() {
 function doRespawn() {
   const r = respawnPoint();
   player.place(r.x, r.y, r.z, r.yaw);
-  snapCamera();
+  chaser.relocate(player.pos, player.yaw, 38);
+  chinatown.closeQuiz(true);
+  updateCamera(0, true);
   glowFx.burst(r.x, r.y + 1, r.z, 30, [0x4ff3e3, 0xffffff], 6, 0.8, 0.4, 0);
 }
 
+// ---------- 끝없는 파도 ----------
+function spawnEndlessShard() {
+  ext.shards = ext.shards.filter((s) => !s.got);
+  const active = new Set(ext.shards.map((s) => s.def.id));
+  const cand = SHARD_POOL.filter((d) => !active.has(d.id));
+  if (!cand.length) return;
+  ext.addShard(cand[Math.floor(Math.random() * cand.length)]);
+}
+function endlessScore() { return Math.max(0, Math.floor(game.dist) + game.endlessShards * 100 + game.lapBonus - game.penalty); }
+function lapComplete() {
+  game.laps++; game.lapBonus += 1000; game.lapStart = game.raceTime;
+  sfx.lap(); ext.lightUp();
+  glowFx.burst(player.pos.x, player.pos.y + 2, player.pos.z, 160, [0xff5a5a, 0xffd24a, 0x4ff3e3, 0x7dff8a, 0xff8ad8], 16, 2.2, 0.6, 9);
+  // 바퀴마다 바다(맵)가 바뀐다
+  game.endlessCh = (game.endlessCh + 1) % CHAPTERS.length;
+  const C = CHAPTERS[game.endlessCh];
+  setChapter(game.endlessCh, C.amp * (1 + Math.min(0.5, game.laps * 0.08)));
+  game.rules.quiz = !!C.quiz; game.rules.buns = !!C.chinatown;
+  chinatown.setBuns(game.rules.buns); chinatown.resetQuiz(game.rules.quiz, true);
+  $('stageLbl').textContent = `🌊 끝없는 파도 · ${C.icon} ${C.name}`;
+  centerMsg(`🔁 ${game.laps}바퀴 완주! +1000<small>등대가 반짝! 다음 바다: ${C.icon} ${C.name} — 점점 빨라져요</small>`, 2.6);
+  game.nextCp = 0; game.lastCp = -1; buildCpBar(); updatePillar();
+  player.place(START.x, START.y + 0.5, START.z, START.yaw);
+  updateCamera(0, true);
+  chaser.speed0 = Math.min(24, chaser.speed0 + 1.2); chaser.max = Math.min(30, chaser.max + 0.8);
+  chaser.relocate(player.pos, player.yaw, 45);
+  game.monsterT = 0;
+  monster.setSchedule({ firstTail: 5, tailEvery: Math.max(7, 14.5 - game.laps * 1.3), firstDive: Math.max(20, 48 - game.laps * 5), diveEvery: Math.max(38, 74 - game.laps * 6) });
+  for (let i = 0; i < 2; i++) { const p = BANANA_POOL[Math.floor(Math.random() * BANANA_POOL.length)]; items.addBanana(p[0] + (Math.random() - 0.5) * 4, p[1], p[2] + (Math.random() - 0.5) * 6, { life: Infinity }); }
+}
+function endEndless() {
+  if (game.state === 'finished') return;
+  game.state = 'finished'; game.finishTime = game.raceTime; game.postT = 0;
+  document.body.classList.remove('racing');
+  chinatown.closeQuiz(true); player.hold = false; show('pause', false); game.paused = false;
+  const score = endlessScore();
+  const res = Save.addEndless(game.nick, { score, laps: game.laps, time: game.raceTime, shards: game.endlessShards, char: game.charId, map: MAPS[game.endlessCh].id });
+  Net.submit('endless', game.nick, score, { laps: game.laps, char: game.charId }, true);
+  sfx.finish(); centerMsg(`🌊 수고했어요!<small>${score.toLocaleString()}점</small>`, 2);
+  const id = game.raceId;
+  setTimeout(() => { if (game.raceId === id) showResult({ endless: true, ok: true, score, res }); }, 1200);
+}
+
+// ---------- 결과 ----------
 function finishRace() {
-  game.state = 'finished'; game.finishTime = game.raceTime;
+  game.state = 'finished'; game.finishTime = game.raceTime; game.postT = 0;
+  document.body.classList.remove('racing');
+  chinatown.closeQuiz(true); player.hold = false;
+  ext.lightUp();
   glowFx.burst(player.pos.x, player.pos.y + 2, player.pos.z, 160, [0xff5a5a, 0xffd24a, 0x4ff3e3, 0x7dff8a, 0xff8ad8], 16, 2.2, 0.6, 9);
   let place = 1;
   if (bots.length) place = 1 + bots.filter((b) => b.finishTime !== null && b.finishTime < game.raceTime).length;
+  const id = game.raceId;
   if (game.mode === 'stage') {
     const R = game.rules;
-    if (R.rival && place > R.rival.needPlace) { stageFail(`라이벌에게 졌어요 (${place}위)`); return; }
+    if (R.rival && place > R.rival.needPlace) { game.state = 'racing'; stageFail(`라이벌에게 졌어요 (${place}위)`); return; }
     sfx.finish();
     const stars = starsFor(R, game.raceTime, player.falls);
     const save = Save.setStage(game.nick, R.stage, game.raceTime, stars);
-    centerMsg(`🎉 STAGE ${R.stage} 클리어!`, 2.2);
-    setTimeout(() => showResult({ ok: true, stage: true, time: game.finishTime, stars, save, place }), 1500);
+    centerMsg(`🎉 STAGE ${R.stage} 클리어!<small>🗼 등대에 불이 켜졌어요!</small>`, 2.2);
+    setTimeout(() => { if (game.raceId === id) showResult({ ok: true, stage: true, time: game.finishTime, stars, save, place }); }, 1500);
     return;
   }
   sfx.finish();
-  centerMsg('📦 배달 완료!', 2.2);
+  centerMsg('🗼✨ 등대에 불이 켜졌어요!', 2.2);
   const express = player.falls === 0;
-  const rec = Save.addRecord(game.nick, COURSE_ID, { time: game.raceTime, mode: game.mode, express, falls: player.falls });
-  setTimeout(() => showResult({ ok: true, time: game.finishTime, rec, express, place }), 1500);
+  const mapId = MAPS[game.rules.chapter].id;
+  const t = Math.round(game.raceTime * 1000) / 1000;
+  if (game.mode === 'online') Net.finish({ nick: game.nick, time: t, char: game.charId });
+  const rec = Save.addRecord(game.nick, recKey(mapId), { time: game.raceTime, mode: game.mode, express, falls: player.falls, char: game.charId });
+  Net.submit('time_' + mapId, game.nick, t, { char: game.charId });
+  setTimeout(() => { if (game.raceId === id) showResult({ ok: true, time: game.finishTime, rec, express, place }); }, 1500);
 }
 function timeUp() {
   if (game.mode === 'stage') { stageFail('⏰ 시간 초과'); return; }
-  game.state = 'finished'; sfx.fail();
+  game.state = 'finished'; sfx.fail(); document.body.classList.remove('racing');
+  chinatown.closeQuiz(true); player.hold = false;
+  if (game.mode === 'online') Net.finish({ nick: game.nick, time: -1, char: game.charId });
   centerMsg('⏰ 시간 초과!', 2);
-  setTimeout(() => showResult({ ok: false }), 1500);
+  const id = game.raceId;
+  setTimeout(() => { if (game.raceId === id) showResult({ ok: false }); }, 1500);
 }
 function stageFail(reason) {
   if (game.state === 'finished') return;
-  game.state = 'finished'; sfx.fail();
+  game.state = 'finished'; sfx.fail(); document.body.classList.remove('racing');
+  chinatown.closeQuiz(true); player.hold = false;
   centerMsg(`💥 실패<small>${reason}</small>`, 2.2);
-  setTimeout(() => showResult({ ok: false, stage: true, reason }), 1500);
+  const id = game.raceId;
+  setTimeout(() => { if (game.raceId === id) showResult({ ok: false, stage: true, reason }); }, 1500);
 }
+
 function showResult(r) {
   if (game.state !== 'finished') return;
   game.result = r;
   only('result'); show('hud', true);
   const diffEl = $('resDiff'); diffEl.className = 'diff';
-  const isStage = !!r.stage;
-  $('btnNext').style.display = isStage && r.ok && game.stageNo < STAGE_COUNT ? '' : 'none';
-  $('btnRetry').classList.toggle('primary', !(isStage && r.ok && game.stageNo < STAGE_COUNT));
-  $('btnRetry').textContent = isStage && r.ok && game.stageNo < STAGE_COUNT ? '다시 하기' : '다시 하기 (Enter)';
+  const isStage = !!r.stage, canNext = isStage && r.ok && game.stageNo < STAGE_COUNT;
+  $('btnNext').style.display = canNext ? '' : 'none';
+  $('btnRetry').classList.toggle('primary', !canNext);
+  $('btnRetry').textContent = game.mode === 'online' ? '🌐 방으로 돌아가기 (Enter)' : canNext ? '다시 하기' : '다시 하기 (Enter)';
   $('btnStages').style.display = isStage ? '' : 'none';
+  $('resTable').innerHTML = '';
+  const medal = ['🥇', '🥈', '🥉'];
+  if (r.endless) {
+    $('resTitle').textContent = '🌊 끝없는 파도 — 오늘의 기록';
+    $('resTime').textContent = r.score.toLocaleString() + '점';
+    const pb = r.res.prevBest;
+    if (pb === null) { diffEl.textContent = '첫 기록이에요!'; diffEl.classList.add('good'); }
+    else if (r.score > pb) { diffEl.textContent = `개인 최고 점수 경신! (이전 ${pb.toLocaleString()}점) 🎉`; diffEl.classList.add('good'); }
+    else { diffEl.textContent = `개인 최고 ${pb.toLocaleString()}점`; diffEl.classList.add('bad'); }
+    $('resExtra').innerHTML = `🔁 ${game.laps}바퀴 · ✨ 등불 조각 ${game.endlessShards}개 · ⏱ ${fmt(game.raceTime)} · 🌊 빠짐 ${player.falls}회<br>🏆 메뉴의 <b>랭킹 TOP 20</b>에서 다른 친구들과 비교해 보세요!`;
+    $('resTable').innerHTML = '<tr><th>순위</th><th>점수</th><th>바퀴</th><th>날짜</th></tr>' + r.res.list.map((x, i) => `<tr class="${i + 1 === r.res.rank ? 'hl' : ''}"><td>${medal[i] || i + 1}</td><td>${x.score.toLocaleString()}점</td><td>${x.laps}</td><td>${new Date(x.date).toLocaleDateString('ko-KR')}</td></tr>`).join('');
+    return;
+  }
   if (isStage) {
     const R = game.rules;
-    $('resTable').innerHTML = '';
     if (r.ok) {
       $('resTitle').textContent = `🎉 STAGE ${R.stage} 클리어!` + (R.stage === STAGE_COUNT ? ' — 모든 단계 정복! 🏆' : '');
       $('resTime').innerHTML = `<div class="stars">${'★'.repeat(r.stars)}<span class="off">${'★'.repeat(3 - r.stars)}</span></div>${fmt(r.time)}`;
@@ -400,53 +805,63 @@ function showResult(r) {
       diffEl.textContent = goalOk ? `목표 시간 ${R.goal}초 안에 도착! ` + (r.stars === 3 ? '게다가 한 번도 안 빠졌어요 ✨' : '(안 빠지면 ★★★)') : `목표 시간 ${R.goal}초보다 ${(r.time - R.goal).toFixed(1)}초 늦었어요 (★★ 도전!)`;
       diffEl.classList.add(goalOk ? 'good' : 'bad');
       let extra = r.save.prevBest === null ? '첫 클리어!' : r.save.newBest ? `이 단계 최고 기록 경신! (이전 ${fmt(r.save.prevBest)})` : `이 단계 최고 기록 ${fmt(r.save.prevBest)}`;
-      extra += `<br>🌊 물에 빠진 횟수 ${player.falls}회` + (R.parcels.length ? ` · 📦 소포 ${R.parcels.length}개 배달` : '');
+      extra += `<br>🌊 물에 빠진 횟수 ${player.falls}회` + (R.shards.length ? ` · ✨ 등불 조각 ${R.shards.length}개 모음` : '');
       if (R.stage < STAGE_COUNT) extra += `<br>🔓 다음 단계 열림: <b>STAGE ${R.stage + 1}</b> · ${makeStage(R.stage + 1).title}`;
       $('resExtra').innerHTML = extra;
     } else {
       $('resTitle').textContent = `💥 STAGE ${R.stage} 실패`;
       $('resTime').textContent = r.reason;
-      diffEl.textContent = game.nextCp >= CHECKPOINTS.length ? (R.parcels.length && game.parcelsGot < R.parcels.length ? `소포 ${game.parcelsGot}/${R.parcels.length}개까지 모았어요.` : '등대까지 거의 다 왔어요!') : `${CHECKPOINTS[game.nextCp].name}까지 가지 못했어요.`;
+      const left = ext.shards.filter((s) => !s.got).length;
+      diffEl.textContent = game.nextCp >= game.cps.length ? (left > 0 ? `등불 조각 ${game.shardsGot}/${R.shards.length}개까지 모았어요.` : '등대까지 거의 다 왔어요!') : `${game.cps[game.nextCp].name}까지 가지 못했어요.`;
       diffEl.classList.add('bad');
       $('resExtra').innerHTML = '팁: ' + stageTip(R, r.reason);
     }
   } else if (r.ok) {
-    $('resTitle').textContent = game.mode === 'vs' ? (r.place === 1 ? '🏆 우승! 가장 먼저 배달 완료' : `🏁 ${r.place}위로 배달 완료`) : '📦 배달 완료!';
+    $('resTitle').textContent = game.mode === 'vs' ? (r.place === 1 ? '🏆 우승! 가장 먼저 등대에 불을 켰어요' : `🏁 ${r.place}위로 도착`) : game.mode === 'online' ? '🌐 온라인 경주 완주!' : '🗼 등대 점등 완료!';
     $('resTime').textContent = fmt(r.time);
-    if (r.rec.prevBest === null) { diffEl.textContent = '첫 완주 기록이에요!'; diffEl.classList.add('good'); }
+    if (r.rec.prevBest === null) { diffEl.textContent = '이 맵 첫 완주 기록이에요!'; diffEl.classList.add('good'); }
     else {
       const d = r.time - r.rec.prevBest;
       if (d < 0) { diffEl.textContent = `개인 최고 기록보다 ${Math.abs(d).toFixed(2)}초 빨라요! 신기록 🎉`; diffEl.classList.add('good'); }
-      else if (d === 0) { diffEl.textContent = '개인 최고 기록과 똑같아요! (±0.00초)'; }
+      else if (d === 0) diffEl.textContent = '개인 최고 기록과 똑같아요! (±0.00초)';
       else { diffEl.textContent = `개인 최고 기록(${fmt(r.rec.prevBest)})보다 +${d.toFixed(2)}초`; diffEl.classList.add('bad'); }
     }
-    let extra = r.express ? '🚚 도전 <b>‘항구 특급’ 달성!</b> 한 번도 물에 빠지지 않았어요.' : `🌊 물에 빠진 횟수: ${player.falls}회 (항구 특급 실패)`;
-    if (r.rec.rank) extra += `<br>🏆 개인 기록 TOP 5 중 <b>${r.rec.rank}위</b>에 올랐어요.`;
+    let extra = r.express ? '💧 도전 <b>‘보송보송’ 달성!</b> 한 번도 물에 빠지지 않았어요.' : `🌊 물에 빠진 횟수: ${player.falls}회`;
+    if (r.rec.rank) extra += `<br>🏆 개인 기록 TOP 5 중 <b>${r.rec.rank}위</b> · 메뉴의 랭킹 TOP 20에서 친구들과 비교해요!`;
     $('resExtra').innerHTML = extra;
-    $('resTable').innerHTML = '<tr><th>순위</th><th>기록</th><th>모드</th><th>날짜</th></tr>' + r.rec.list.map((x, i) => `<tr class="${i + 1 === r.rec.rank ? 'hl' : ''}"><td>${i + 1}</td><td>${fmt(x.time)}</td><td>${x.mode === 'vs' ? '대전' : '기록전'}${x.express ? ' 🚚' : ''}</td><td>${new Date(x.date).toLocaleDateString('ko-KR')}</td></tr>`).join('');
+    $('resTable').innerHTML = '<tr><th>순위</th><th>기록</th><th>모드</th><th>날짜</th></tr>' + r.rec.list.map((x, i) => `<tr class="${i + 1 === r.rec.rank ? 'hl' : ''}"><td>${i + 1}</td><td>${fmt(x.time)}</td><td>${{ vs: '대전', online: '온라인', solo: '기록전' }[x.mode] || '기록전'}${x.express ? ' 💧' : ''}</td><td>${new Date(x.date).toLocaleDateString('ko-KR')}</td></tr>`).join('');
   } else {
     $('resTitle').textContent = '⏰ 미완주 — 시간 초과';
     $('resTime').textContent = fmt(game.rules.timeLimit);
-    diffEl.textContent = `${game.nextCp >= CHECKPOINTS.length ? '등대' : CHECKPOINTS[game.nextCp].name}까지 가지 못했어요.`; diffEl.classList.add('bad');
+    diffEl.textContent = `${game.nextCp >= game.cps.length ? '등대' : game.cps[game.nextCp].name}까지 가지 못했어요.`; diffEl.classList.add('bad');
     $('resExtra').innerHTML = '기록은 저장되지 않아요. 다시 도전해 보세요!';
-    const rec = Save.records(game.nick, COURSE_ID);
-    $('resTable').innerHTML = rec.length ? '<tr><th>순위</th><th>개인 기록</th></tr>' + rec.map((x, i) => `<tr><td>${i + 1}</td><td>${fmt(x.time)}</td></tr>`).join('') : '';
   }
   if (bots.length) {
     const all = [...bots.map((b) => ({ name: b.name, t: b.finishTime })), { name: game.nick + ' (나)', t: r.ok ? r.time : null }];
     all.sort((a, b) => (a.t === null) - (b.t === null) || (a.t || 0) - (b.t || 0));
-    $('resExtra').innerHTML += '<br><br><b>경주 결과</b><br>' + all.map((x, i) => `${i + 1}. ${x.name} — ${x.t === null ? '미완주' : fmt(x.t)}`).join('<br>');
+    $('resExtra').innerHTML += '<br><br><b>경주 결과</b><br>' + all.map((x, i) => `${i + 1}. ${esc(x.name)} — ${x.t === null ? '미완주' : fmt(x.t)}`).join('<br>');
   }
+  if (game.mode === 'online') { $('resExtra').innerHTML += '<div id="onlineRes"></div>'; renderOnlineResults(); }
+}
+function renderOnlineResults() {
+  const el = $('onlineRes'); if (!el || !Net.room) return;
+  const res = Object.entries(Net.room.results || {}).map(([pid, x]) => Object.assign({ pid }, x));
+  const waiting = Net.playerList().filter((p) => !res.some((x) => x.pid === p.pid));
+  res.sort((a, b) => (a.time < 0) - (b.time < 0) || a.time - b.time);
+  el.innerHTML = '<br><b>🌐 방 결과</b><br>' + res.map((x, i) => `${x.time >= 0 ? (['🥇', '🥈', '🥉'][i] || i + 1 + '.') : '—'} ${getChar(x.char).emoji} ${esc(x.nick)}${x.pid === Net.pid ? ' (나)' : ''} — ${x.time >= 0 ? fmt(x.time) : '미완주'}`).join('<br>')
+    + (waiting.length ? `<br>⏳ 달리는 중: ${waiting.map((p) => esc(p.nick)).join(', ')}` : '');
 }
 function stageTip(R, reason) {
-  if (reason.includes('바다')) return '부두 가장자리의 <b>하얀 거품 선</b> 너머는 바다예요. 두둥이 숨을 들이쉬면 등에서 미리 내려오세요.';
-  if (reason.includes('라이벌')) return '꼬리 끝에서 꼬리를 휘두를 때 Space를 누르면 크레인 지름길로 날아가요!';
-  if (R.parcels.length) return '미니맵의 주황 네모가 소포예요. 주황 빛기둥을 따라가면 찾을 수 있어요.';
-  return '부스터(청록 화살표)와 고리 와이어(E/클릭)로 시간을 줄여 보세요.';
+  if (reason.includes('바다')) return '부두 가장자리의 하얀 거품 선 너머는 바다예요. 떨어질 것 같으면 근처 배 위로 착지하세요!';
+  if (reason.includes('라이벌')) return 'Q 드리프트로 니트로를 모으고, 라이벌에게 부딪혀 밀어내 보세요! 꼬리 캐터펄트 지름길도 있어요.';
+  if (R.shards.length) return '나침반의 ✨와 미니맵의 노란 별이 등불 조각이에요. 🧲 자석 아이템도 도움이 돼요.';
+  if (R.route !== 'classic') return '🚩 루트 관문을 놓치면 나침반의 🎯을 따라 되돌아가요.';
+  return '부스터 패드, 드리프트 니트로, 고리 와이어로 시간을 줄여 보세요.';
 }
 
 function pause() {
   if (game.state !== 'racing' && game.state !== 'countdown') return;
+  if (game.mode === 'online') { toast('온라인 경주는 멈출 수 없어요! (끝내려면 🏠)', 2); return; }
   game.paused = true; game.quitConfirm = false;
   $('pauseTitle').textContent = '일시정지'; $('pauseText').textContent = 'Enter 계속하기 · Esc 끝내기';
   show('pause', true); holdWire();
@@ -454,25 +869,39 @@ function pause() {
 function askQuit() {
   if (game.state !== 'racing' && game.state !== 'countdown') return;
   game.paused = true; game.quitConfirm = true;
-  $('pauseTitle').textContent = '레이스를 끝낼까요?'; $('pauseText').textContent = 'Esc 한 번 더: 끝내기 · Enter: 계속 달리기 (기록은 저장되지 않아요)';
+  if (game.mode === 'endless') { $('pauseTitle').textContent = '그만 달릴까요?'; $('pauseText').textContent = 'Esc 한 번 더: 그만하고 점수 보기 (기록 저장) · Enter: 계속 달리기'; }
+  else { $('pauseTitle').textContent = '레이스를 끝낼까요?'; $('pauseText').textContent = 'Esc 한 번 더: 끝내기 · Enter: 계속 달리기 (기록은 저장되지 않아요)'; }
   show('pause', true); holdWire();
 }
 function resume() { game.paused = false; game.quitConfirm = false; show('pause', false); last = performance.now(); }
-function quitRace() { show('pause', false); game.paused = false; enterMenu(); }
+function quitRace() {
+  show('pause', false); game.paused = false;
+  if (game.mode === 'endless' && game.state === 'racing') { endEndless(); return; }
+  if (game.mode === 'online' && (game.state === 'racing' || game.state === 'countdown')) Net.finish({ nick: game.nick, time: -1, char: game.charId });
+  enterMenu();
+}
 
-// ---------- 입력 ----------
+// ---------- 입력 (12. 방향키 + 한글 자판 상태에서도 동작) ----------
 const keyMap = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
+const keyByChar = { w: 'up', ㅈ: 'up', s: 'down', ㄴ: 'down', a: 'left', ㅁ: 'left', d: 'right', ㅇ: 'right' };
+function dirOf(e) { return keyMap[e.code] || keyByChar[(e.key || '').toLowerCase()] || null; }
+function codeIs(e, code, chars) { return e.code === code || chars.includes((e.key || '').toLowerCase()); }
 function typing() { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT'); }
 window.addEventListener('keydown', (e) => {
   if (typing()) return;
   const racing = game.state === 'racing' || game.state === 'countdown';
-  if (keyMap[e.code]) { input[keyMap[e.code]] = true; if (racing) e.preventDefault(); }
+  const dir = dirOf(e);
+  if (dir) { input[dir] = true; if (racing || game.state === 'finished') e.preventDefault(); }
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) input.jumpPressed = true; }
-  // 와이어: E 키 (Shift는 Windows 고정키/필터키 창을 띄워서 쓰지 않음)
-  if (e.code === 'KeyE') { if (racing) e.preventDefault(); if (!e.repeat) wireDown('key'); }
-  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && racing && !e.repeat && !game.shiftTold) {
-    game.shiftTold = true; hint('와이어는 이제 E 키 또는 마우스 클릭이에요!', 2.5);
+  if (codeIs(e, 'KeyE', ['e', 'ㄷ'])) { if (racing) e.preventDefault(); if (!e.repeat) wireDown('key'); }
+  if (codeIs(e, 'KeyQ', ['q', 'ㅂ'])) { if (racing) e.preventDefault(); input.drift = true; }
+  if (codeIs(e, 'KeyF', ['f', 'ㄹ'])) { if (racing) e.preventDefault(); if (!e.repeat) input.nitroPressed = true; }
+  if (codeIs(e, 'KeyC', ['c', 'ㅊ'])) { if (racing) e.preventDefault(); if (!e.repeat) useItem(); }
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'ControlLeft' || e.code === 'ControlRight') && racing && !e.repeat && !game.shiftTold) {
+    game.shiftTold = true; hint('드리프트는 Q, 니트로는 F, 아이템은 C예요!', 2.5);
   }
+  const m = /^(Digit|Numpad)([1-4])$/.exec(e.code);
+  if (m && chinatown && chinatown.quiz.open) { e.preventDefault(); chinatown.answer(+m[2] - 1); }
   if (e.code === 'Enter') {
     if (e.repeat) return;
     if (game.state === 'finished' && game.result) { if (game.result.stage && game.result.ok) nextStage(); else retryRace(); return; }
@@ -483,62 +912,83 @@ window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     if (game.state === 'finished' && game.result) { enterMenu(); return; }
     if (racing) { if (game.paused && game.quitConfirm) quitRace(); else askQuit(); }
-    if (game.state === 'menu') { $('recordsPanel').classList.remove('show'); $('helpPanel').classList.remove('show'); $('stagePanel').classList.remove('show'); }
+    if (game.state === 'menu') closePanels();
   }
-  if (e.code === 'KeyR' && game.state === 'racing' && !game.paused && player.state === 'ride' && !e.repeat) { doRespawn(); toast('체크포인트로 복귀'); }
-  if (e.code === 'KeyM' && !e.repeat) toggleMute();
+  if (codeIs(e, 'KeyR', ['r', 'ㄱ']) && game.state === 'racing' && !game.paused && player.state === 'ride' && !e.repeat) { doRespawn(); toast('체크포인트로 복귀'); }
+  if (codeIs(e, 'KeyM', ['m', 'ㅡ']) && !e.repeat) toggleMute();
 });
 window.addEventListener('keyup', (e) => {
+  const dir = dirOf(e); if (dir) input[dir] = false;
   if (keyMap[e.code]) input[keyMap[e.code]] = false;
-  if (e.code === 'KeyE') wireUp('key');
+  if (codeIs(e, 'KeyE', ['e', 'ㄷ'])) wireUp('key');
+  if (codeIs(e, 'KeyQ', ['q', 'ㅂ'])) input.drift = false;
 });
-// 마우스 왼쪽 버튼으로도 와이어 (레이스 중, 버튼·입력칸 클릭은 제외)
-window.addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || game.state !== 'racing' || game.paused) return;
-  if (e.target.closest && e.target.closest('button, input, select, label, a, .panel')) return;
-  e.preventDefault(); wireDown('mouse');
-});
-window.addEventListener('mouseup', (e) => { if (e.button === 0) wireUp('mouse'); });
-window.addEventListener('contextmenu', (e) => { if (game.state === 'racing') e.preventDefault(); });
 window.addEventListener('blur', () => {
-  for (const k of ['up', 'down', 'left', 'right', 'wire']) input[k] = false;
-  wireSrc.key = wireSrc.mouse = false;
+  for (const k of ['up', 'down', 'left', 'right', 'wire', 'drift']) input[k] = false;
+  wireSrc.key = wireSrc.mouse = wireSrc.touch = false;
   holdWire();
-  if (game.state === 'racing' && !game.paused) pause();
+  if (game.state === 'racing' && !game.paused && game.mode !== 'online') pause();
 });
 
+// 2. 마우스: 고리가 보이면 클릭 = 와이어, 아니면 드래그 = 시점 360° 회전 (오른쪽 버튼은 언제나 시점)
+const orbit = { yaw: 0, pitch: 0.24, zoom: 1, idle: 10, drag: null };
+function orbitBy(dx, dy, k = 0.005) { orbit.yaw -= dx * k; orbit.pitch = clamp(orbit.pitch + dy * k, -0.12, 1.25); orbit.idle = 0; }
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  if (window.__lastTouch && performance.now() - window.__lastTouch < 800) return;
+  sfx.init();
+  const racing = game.state === 'racing' && !game.paused;
+  if (e.button === 0 && racing && (currentTarget || player.wire)) { e.preventDefault(); wireDown('mouse'); return; }
+  if (e.button === 0 || e.button === 2) { orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* 무시 */ } }
+});
+window.addEventListener('pointermove', (e) => {
+  if (!orbit.drag || e.pointerId !== orbit.drag.id) return;
+  orbitBy(e.clientX - orbit.drag.x, e.clientY - orbit.drag.y);
+  orbit.drag.x = e.clientX; orbit.drag.y = e.clientY;
+});
+window.addEventListener('pointerup', (e) => {
+  if (orbit.drag && e.pointerId === orbit.drag.id) orbit.drag = null;
+  if (e.pointerType === 'mouse' && e.button === 0) wireUp('mouse');
+});
+canvas.addEventListener('wheel', (e) => { if (game.state === 'racing' || game.state === 'countdown') { e.preventDefault(); orbit.zoom = clamp(orbit.zoom * (1 + e.deltaY * 0.001), 0.6, 1.9); } }, { passive: false });
+window.addEventListener('contextmenu', (e) => { if (game.state === 'racing' || game.state === 'countdown' || e.target === canvas) e.preventDefault(); });
+
+function onTouchButton(name, down) {
+  sfx.init();
+  if (name === 'jump') { if (down) input.jumpPressed = true; }
+  else if (name === 'nitro') { if (down) input.nitroPressed = true; }
+  else if (name === 'item') { if (down) useItem(); }
+  else if (name === 'pause') { if (down) { if (game.paused) resume(); else pause(); } }
+  else if (name === 'drift') input.drift = down;
+  else if (name === 'wire') { if (down) wireDown('touch'); else wireUp('touch'); }
+}
+
 let currentTarget = null;
-// 창 전환·일시정지: 와이어를 끊지 않고 자동 스윙으로 넘김
 function holdWire() { if (player && player.wire) player.wire.auto = true; }
-// 와이어 입력 (E 키·마우스 중 하나라도 누르고 있으면 '누르는 중')
-const wireSrc = { key: false, mouse: false };
 function wireDown(src) {
   const was = input.wire; wireSrc[src] = true; input.wire = true;
-  if (!was) { game.wireHeldAt = game.visualT; tryAttach(true); }
+  if (!was) tryAttach(true);
 }
 function wireUp(src) {
   if (!wireSrc[src]) return;
-  wireSrc[src] = false; input.wire = wireSrc.key || wireSrc.mouse;
+  wireSrc[src] = false; input.wire = wireSrc.key || wireSrc.mouse || wireSrc.touch;
   if (!input.wire && player && player.wire) player.detach();
 }
+// 10. 날아가는 중에는 키를 누르고 있어도 옆 고리에 저절로 걸리지 않는다 (새로 누를 때만)
 function tryAttach(fromPress) {
   if (game.state !== 'racing' || game.paused || !player || player.state !== 'ride' || player.wire) return;
-  if (currentTarget) { player.attach(currentTarget); }
+  if (!fromPress && (player.assist > 0 || player.time - player.lastRelease < 0.6)) return;
+  if (currentTarget) player.attach(currentTarget);
   else if (fromPress) hint('노란 고리가 화면에 보일 때 E (또는 클릭)!', 1.5);
 }
 
-// ---------- 고리 조준 ----------
-const _proj = new THREE.Vector3();
 function findTarget() {
-  if (game.state !== 'racing' || player.state !== 'ride' || player.wire) return null;
-  let best = null, bestScore = Infinity;
-  const fwd = player.forward(_c);
+  if (game.state !== 'racing' || player.state !== 'ride' || player.wire || player.freeze > 0 || player.hold) return null;
+  let best = null, bestScore = Infinity; const range = player.wireRange;
   for (const r of world.rings) {
     if (r.broken) continue;
     const dist = r.pos.distanceTo(player.pos);
-    if (dist > PHYS.WIRE_RANGE || dist < 3) continue;
-    const toX = r.pos.x - player.pos.x, toZ = r.pos.z - player.pos.z;
-    if (toX * fwd.x + toZ * fwd.z < -4) continue;
+    if (dist > range || dist < 3) continue;
     _proj.copy(r.pos).project(camera);
     if (_proj.z > 1) continue;
     const e = (_proj.x / 0.8) ** 2 + ((_proj.y - 0.1) / 0.95) ** 2;
@@ -549,106 +999,222 @@ function findTarget() {
   return best;
 }
 
+// ---------- 21. 아이템 ----------
+function updateItemHud(pop) {
+  const a = player.items; const s1 = $('itemSlot1'), s2 = $('itemSlot2');
+  s1.textContent = a[0] ? ITEM_DEFS[a[0]].icon : ''; s2.textContent = a[1] ? ITEM_DEFS[a[1]].icon : '';
+  s1.title = a[0] ? ITEM_DEFS[a[0]].name + ' — ' + ITEM_DEFS[a[0]].desc : '';
+  if (pop) { s1.classList.remove('pop'); void s1.offsetWidth; s1.classList.add('pop'); }
+}
+function gullTarget() {
+  const i = game.nextCp;
+  if (i < game.cps.length) {
+    const c = game.cps[i];
+    const r = c.monster ? CHECKPOINTS[0].respawn.alt : c.respawn;
+    return { x: r.x, y: r.y !== undefined ? r.y : DECK_Y, z: r.z };
+  }
+  if (player.pos.z > -640) return { x: 12, y: 22, z: -648 };
+  return { x: 0, y: 40, z: -692 };
+}
+function useItem() {
+  if (game.state !== 'racing' || game.paused || player.state !== 'ride' || !player.items.length || player.freeze > 0 || player.hold) return;
+  const id = player.items.shift(); sfx.itemUse();
+  switch (id) {
+    case 'rocket': player.rocketOn(2.6); break;
+    case 'jump': player.superJump(); break;
+    case 'dash': player.dash(); break;
+    case 'gull': { const t = gullTarget(); player.gullRide(t.x, t.y, t.z); break; }
+    case 'banana': {
+      const f = player.forward(_c); const x = player.pos.x - f.x * 2.8, z = player.pos.z - f.z * 2.8;
+      const g = colliders.groundAt(x, z, player.pos.y + 1);
+      const y = g.y > -Infinity ? g.y : player.pos.y;
+      if (y > WATER_Y + 0.3) {
+        const bid = items.addBanana(x, y, z, { owner: 'me', grace: 1.2, life: 30 });
+        if (game.mode === 'online') Net.sendEvent({ type: 'banana', x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, z: Math.round(z * 100) / 100, id: bid });
+      }
+      break;
+    }
+    case 'giant': player.giantOn(7); break;
+    case 'magnet': player.magnetOn(7); break;
+    case 'shield': player.shieldOn(); break;
+    case 'jjajang': player.fillNitro(); break;
+    default: break;
+  }
+  toast(`${ITEM_DEFS[id].icon} ${ITEM_DEFS[id].name}!`, 1.4);
+  updateItemHud(false);
+}
+function checkItemsAndBananas() {
+  if (items.enabled && player.items.length < 2) {
+    const p = items.takeBox(player.pos, player.giant > 0 ? 4 : 2.4);
+    if (p) {
+      const behind = (bots.length || remotes.size) ? rankList().findIndex((x) => x.me) > 0 : false;
+      const id = rollItem(behind); player.items.push(id);
+      sfx.itemGet(); toast(`${ITEM_DEFS[id].icon} ${ITEM_DEFS[id].name} 획득! (C로 사용)`, 1.6);
+      updateItemHud(true);
+      glowFx.burst(p.x, p.y, p.z, 30, [0xff6ad5, 0xffd24a, 0x4ff3e3], 8, 0.8, 0.35, 3);
+    }
+  }
+  const b = items.hitBanana(player.pos, player.giant > 0 ? 2.2 : 1.4, 'me');
+  if (b) {
+    const gone = () => { items.removeBanana(b.id); if (game.mode === 'online') Net.sendEvent({ type: 'bananaGone', id: b.id }); };
+    if (player.slip(1.4)) gone();
+    else if (player.st.noSlip || player.giant > 0) { gone(); toast('💪 바나나를 꾹 밟아 버렸다!', 1.2); }
+  }
+  for (const bot of bots) {
+    if (bot.state !== 'run') continue;
+    const bb = items.hitBanana(bot.pos, 1.4, null);
+    if (bb && bot.slip(1.4)) items.removeBanana(bb.id);
+  }
+}
+
+// ---------- 등불 조각 ----------
+function shardsLeft() { return ext.shards.filter((s) => !s.got).length; }
+function checkShards(h) {
+  const rad = player.giant > 0 ? 6 : 3.2;
+  for (const s of ext.shards) {
+    if (s.got) continue;
+    if (player.magnet > 0) {
+      _tmp.set(player.pos.x, player.pos.y + 1.2, player.pos.z);
+      const d = s.pos.distanceTo(_tmp);
+      if (d < 25 && d > 0.3) { s.pulled = true; s.pos.lerp(_tmp, Math.min(1, (h * 22) / d)); }
+    }
+    const dx = player.pos.x - s.pos.x, dy = player.pos.y + 1.1 - s.pos.y, dz = player.pos.z - s.pos.z;
+    const onRing = s.ringRef && player.wire && player.wire.ring === s.ringRef;
+    if (onRing || dx * dx + dy * dy + dz * dz < rad * rad) collectShard(s);
+  }
+}
+function collectShard(s) {
+  ext.collectShard(s); game.shardsGot++;
+  sfx.pickup();
+  glowFx.burst(s.pos.x, s.pos.y, s.pos.z, 60, [0xffe14a, 0xfff2a8, 0xffffff], 10, 1.0, 0.5, 5);
+  if (game.rules.endless) { game.endlessShards++; toast(`✨ 등불 조각 +100점! (모은 조각 ${game.endlessShards}개)`, 1.4); return; }
+  const left = shardsLeft();
+  toast(left > 0 ? `✨ ${s.def.name} 등불 조각 획득! (남은 조각 ${left}개)` : '✨ 등불 조각을 모두 모았어요! 이제 등대 옥상으로!', 2.2);
+  updateStageInfo();
+}
+
+// ---------- 14. 밀치기 ----------
+function pushCollisions() {
+  if (player.state !== 'ride') return;
+  const R = 1.3 * (player.giant > 0 ? 1.8 : 1);
+  for (const b of bots) {
+    if (b.state !== 'run') continue;
+    const dx = player.pos.x - b.pos.x, dz = player.pos.z - b.pos.z;
+    if (Math.abs(player.pos.y - b.pos.y) < 2 && dx * dx + dz * dz < R * R) {
+      if (player.bumpFrom(dx, dz, b.weight, b.speed)) b.bump(-dx, -dz, player.weightEff);
+    }
+  }
+  for (const r of remotes.values()) {
+    if (!r.visible || r.st) continue;
+    const dx = player.pos.x - r.pos.x, dz = player.pos.z - r.pos.z;
+    const RR = R * (r.cur && r.cur.g ? 1.8 : 1);
+    if (Math.abs(player.pos.y - r.pos.y) < 2 && dx * dx + dz * dz < RR * RR) player.bumpFrom(dx, dz, r.weight, r.speed);
+  }
+}
+
+// ---------- 차이나타운 퀴즈 결과 / 추격자 ----------
+function onQuizResult(ok, ph) {
+  player.hold = false;
+  if (ok) {
+    sfx.correct(); player.boost = Math.max(player.boost, 1.8);
+    toast('🎉 Duì le! 맞았어요 — 부스터 슝!', 2);
+    glowFx.burst(player.pos.x, player.pos.y + 1.5, player.pos.z, 50, [0xff3a3a, 0xffd24a], 10, 1, 0.45, 4);
+  } else {
+    sfx.wrong();
+    const t = player.st.quizFreeze; player.freezeFor(t);
+    toast(`🥶 Bú duì~ 정답은 “${ph.ko}” — ${t}초 꽁꽁!`, 2.6);
+  }
+}
+function onCaught() {
+  sfx.caught(); game.shake = 1.2;
+  player.freezeFor(3);
+  if (game.rules.endless) game.penalty += 150;
+  centerMsg('👻 잡혔다!<small>3초 동안 꽁꽁… 유령이 잠깐 물러나요</small>', 2);
+  glowFx.burst(player.pos.x, player.pos.y + 1.5, player.pos.z, 60, [0x8a3aff, 0x3a1050, 0xff3050], 9, 1, 0.5, 3);
+}
+
 // ---------- 카메라 ----------
 let camYaw = 0;
 const camLook = new THREE.Vector3();
-function snapCamera() {
-  camYaw = player.yaw;
-  const back = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
-  camera.position.copy(player.pos).addScaledVector(back, 9).add(new THREE.Vector3(0, 3.6, 0));
-  camLook.copy(player.pos).add(new THREE.Vector3(0, 2, 0)).addScaledVector(back, -8);
-  camera.lookAt(camLook);
-}
-function updateCamera(dt) {
-  if (game.state === 'menu' || game.state === 'login' || game.state === 'loading') {
+function updateCamera(dt, snap = false) {
+  const st = game.state;
+  if (st === 'menu' || st === 'login' || st === 'loading') {
     const a = game.attractT * 0.045 + 0.6;
     camera.position.set(Math.cos(a) * 140, 58 + Math.sin(game.attractT * 0.1) * 10, -170 + Math.sin(a) * 140);
-    camLook.set(0, 10, -190);
-    camera.lookAt(camLook);
+    camLook.set(0, 10, -190); camera.lookAt(camLook);
     camera.fov += (60 - camera.fov) * Math.min(1, dt * 2); camera.updateProjectionMatrix();
     return;
   }
+  if (snap) { orbit.yaw = 0; orbit.pitch = 0.24; }
+  orbit.idle += dt;
   const sp = player.speed;
-  let targetYaw = player.yaw;
-  camYaw += angDiff(targetYaw, camYaw) * Math.min(1, dt * (player.wire ? 3 : 5));
-  const back = _a.set(Math.sin(camYaw), 0, Math.cos(camYaw));
-  const dist = (player.wire ? 12 : 8.6) + Math.min(sp, 45) * 0.06;
-  const height = (player.wire ? 4.6 : 3.4) + (player.grounded ? 0 : 0.6);
-  const desired = _b.copy(player.pos).addScaledVector(back, dist); desired.y += height;
+  if (!orbit.drag && orbit.idle > 1.4 && (sp > 6 || player.wire)) {
+    orbit.yaw *= Math.exp(-dt * 1.6);
+    orbit.pitch += (0.24 - orbit.pitch) * (1 - Math.exp(-dt * 1.2));
+  }
+  camYaw = snap ? player.yaw : camYaw + angDiff(player.yaw, camYaw) * Math.min(1, dt * (player.wire ? 3 : 5));
+  const yaw = camYaw + orbit.yaw;
+  const back = _a.set(Math.sin(yaw), 0, Math.cos(yaw));
+  const dist = ((player.wire ? 12 : 8.6) + Math.min(sp, 45) * 0.06) * orbit.zoom * Math.sqrt(player.scaleNow);
+  const pt = orbit.pitch + (player.wire ? 0.12 : 0);
+  const desired = _b.copy(player.pos).addScaledVector(back, dist * Math.cos(pt));
+  desired.y += 1.6 + dist * Math.sin(pt) + (player.grounded ? 0 : 0.6);
   if (player.state === 'drowned') { desired.copy(player.pos).addScaledVector(back, 12); desired.y = player.pos.y + 7; }
-  // 카메라가 물속/구조물 속으로 들어가지 않도록
   const g = colliders.groundAt(desired.x, desired.z, desired.y + 0.5);
   desired.y = Math.max(desired.y, (g.y > -Infinity ? g.y : 0) + 1.2, WATER_Y + 1.4);
-  const mt = monster.topAt(desired.x, desired.z);
-  if (mt) desired.y = Math.max(desired.y, mt.y + 2.0);
-  const k = 1 - Math.exp(-dt * (player.state === 'drowned' ? 2 : 9));
-  camera.position.lerp(desired, k);
-  const lookT = _c.copy(player.pos); lookT.y += 2.1; lookT.addScaledVector(back, -8);
-  camLook.lerp(lookT, 1 - Math.exp(-dt * 12));
+  const mt = monster.topAt(desired.x, desired.z); if (mt) desired.y = Math.max(desired.y, mt.y + 2.0);
+  camera.position.lerp(desired, snap ? 1 : 1 - Math.exp(-dt * (player.state === 'drowned' ? 2 : 9)));
+  const ahead = 8 * Math.max(0, Math.cos(orbit.yaw));
+  const lookT = _c.set(player.pos.x - Math.sin(player.yaw) * ahead, player.pos.y + 2.1, player.pos.z - Math.cos(player.yaw) * ahead);
+  if (snap) camLook.copy(lookT); else camLook.lerp(lookT, 1 - Math.exp(-dt * 12));
   if (game.shake > 0) {
     camera.position.x += (Math.random() - 0.5) * game.shake; camera.position.y += (Math.random() - 0.5) * game.shake;
     game.shake = Math.max(0, game.shake - dt * 2.5);
   }
   camera.lookAt(camLook);
   const fov = 68 + Math.min(16, Math.max(0, sp - 15) * 0.5) + (player.boost > 0 ? 4 : 0);
-  camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix();
+  camera.fov += (fov - camera.fov) * Math.min(1, snap ? 1 : dt * 4); camera.updateProjectionMatrix();
 }
-function angDiff(a, b) { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; }
 
 // ---------- 시뮬레이션 ----------
 const env = {
   colliders, get monster() { return monster; }, waveAt: (x, z) => waveHeight(x, z, game.visualT),
   onBotSplash: (b) => { splashFx.splash(b.pos.x, 0.3, b.pos.z, 20, 0.8); },
-  onBotFinish: (b) => {
-    if (!game.winner) { game.winner = b.name; if (game.state === 'racing') toast(`🏁 ${b.name} 선수가 먼저 도착했어요!`, 3); }
-  },
+  onBotFinish: (b) => { if (!game.winner) { game.winner = b.name; if (game.state === 'racing') toast(`🏁 ${b.name} 선수가 먼저 도착했어요!`, 3); } },
 };
 const _prev = new THREE.Vector3();
 function simStep(h) {
-  game.raceTime += h;
-  monster.update(game.raceTime, h);
+  game.raceTime += h; game.monsterT += h;
+  if (game.monsterT > 290) { game.monsterT = 0; monster.setSchedule(game.rules.monster); }
+  monster.update(game.monsterT, h);
   _prev.copy(player.pos);
   const wasState = player.state;
   player.step(h, input, env);
-  input.jumpPressed = false;
-  if (wasState === 'ride' && player.state === 'ride') { checkGate(_prev, player.pos); checkParcels(); }
-  // 결승: 세 체크포인트 + 소포 모두 → 등대 옥상 착지
+  input.jumpPressed = false; input.nitroPressed = false;
+  if (wasState === 'ride' && player.state === 'ride') {
+    const d = Math.hypot(player.pos.x - _prev.x, player.pos.z - _prev.z); if (d < 2) game.dist += d;
+    checkGate(_prev, player.pos); checkShards(h); checkItemsAndBananas();
+  }
+  // 결승: 관문을 모두 지나고 (등불 조각도 모두 모은 뒤) 등대 옥상에 착지
   if (player.state === 'ride' && player.grounded && player.ground.col && player.ground.col.tag === 'finish') {
-    const left = game.rules.parcels.length - game.parcelsGot;
-    if (game.nextCp < CHECKPOINTS.length) { if (game.hintTimer <= 0) hint(`먼저 ${CHECKPOINTS[game.nextCp].name}을(를) 통과해야 해요!`, 2); }
-    else if (left > 0) { if (game.hintTimer <= 0) hint(`📦 소포 ${left}개를 더 모아야 배달할 수 있어요!`, 2.2); }
+    const left = shardsLeft();
+    if (game.nextCp < game.cps.length) { if (game.hintTimer <= 0) hint(`먼저 ${game.cps[game.nextCp].name}을(를) 지나야 해요! 나침반 🎯을 따라가요`, 2.2); }
+    else if (game.rules.endless) { lapComplete(); return; }
+    else if (left > 0) { if (game.hintTimer <= 0) hint(`✨ 등불 조각 ${left}개를 더 모아야 불을 켤 수 있어요!`, 2.2); }
     else { finishRace(); return; }
   }
   for (const b of bots) b.update(h, game.raceTime, env);
+  pushCollisions();
   handlePlayerEvents();
   if (game.state !== 'racing') return;
-  // 라이벌전: 라이벌이 먼저 도착하면 실패
   if (game.mode === 'stage' && game.rules.rival && bots.filter((b) => b.finishTime !== null).length >= game.rules.rival.needPlace) { stageFail('라이벌이 먼저 도착했어요'); return; }
   if (game.raceTime >= game.rules.timeLimit) timeUp();
-}
-
-// 소포 줍기 (가슴 높이 기준 반경 2.8m)
-function checkParcels() {
-  if (!world.parcels || !world.parcels.length) return;
-  for (const p of world.parcels) {
-    if (p.got) continue;
-    const dx = player.pos.x - p.pos.x, dy = player.pos.y + 1.1 - p.pos.y, dz = player.pos.z - p.pos.z;
-    const onRing = p.ring && player.wire && player.wire.ring === p.ring; // 고리 소포: 와이어를 걸면 획득
-    if (onRing || dx * dx + dy * dy + dz * dz < 2.8 * 2.8) {
-      world.collectParcel(p); game.parcelsGot++;
-      sfx.pickup();
-      glowFx.burst(p.pos.x, p.pos.y, p.pos.z, 50, [0xffb35c, 0xffe2b8, 0xffffff], 10, 1.0, 0.45, 5);
-      const left = game.rules.parcels.length - game.parcelsGot;
-      toast(left > 0 ? `📦 ${p.def.name} 소포 획득! (남은 소포 ${left}개)` : '📦 소포를 모두 모았어요! 이제 등대 옥상으로!', 2.2);
-      updateStageInfo();
-    }
-  }
 }
 
 function handlePlayerEvents() {
   for (const e of player.events) {
     switch (e.type) {
-      case 'jump': sfx.jump(); break;
+      case 'jump': case 'jump2': case 'superJump': sfx.jump(); if (e.type === 'jump2') glowFx.burst(player.pos.x, player.pos.y + 0.3, player.pos.z, 16, [0x9be7ff, 0xffffff], 5, 0.5, 0.3, 2); break;
       case 'land':
         sfx.land(e.impact);
         if (e.impact > 14) { game.shake = Math.min(1.2, e.impact * 0.03); splashFx.burst(player.pos.x, player.pos.y + 0.2, player.pos.z, 14, [0xd8cbb0, 0xffffff], 5, 0.6, 0.35, 6); }
@@ -657,15 +1223,29 @@ function handlePlayerEvents() {
       case 'wire': sfx.wire(); break;
       case 'release': sfx.release(); break;
       case 'boost': sfx.boost(); game.shake = 0.3; break;
+      case 'nitro': case 'rocket': sfx.nitro(); game.shake = 0.5; toast(e.type === 'rocket' ? '🚀 로켓 발사!' : '🔥 니트로!', 1.2); break;
+      case 'nitroGet': sfx.gauge(); toast('🔥 니트로 충전! (F로 사용)', 1.4); break;
+      case 'miniBoost': case 'landBoost': sfx.miniBoost(); break;
+      case 'dash': sfx.boost(); game.shake = 0.4; break;
+      case 'gull': sfx.gull(); toast('🕊️ 갈매기 택시 출발~!', 1.6); break;
+      case 'giant': sfx.boost(); toast('🍄 거대화! 7초 동안 무적 밀치기', 1.6); break;
+      case 'magnet': sfx.itemUse(); break;
+      case 'shield': sfx.shield(); break;
+      case 'jjajang': sfx.nitro(); toast('🍜 짜장 파워! 니트로 +1', 1.6); break;
+      case 'bump': if (e.power > 0) { sfx.bump(); game.shake = Math.max(game.shake, Math.min(0.8, e.power * 0.05)); } break;
+      case 'slip': sfx.slip(); toast('🍌 미끄덩~!', 1.2); break;
+      case 'freeze': sfx.freeze(); break;
+      case 'seaSkip': sfx.seaSkip(); splashFx.splash(player.pos.x, 0.3, player.pos.z, 30, 1); toast('🐧 퐁! 물수제비로 탈출!', 1.8); break;
+      case 'shieldSave': sfx.shield(); splashFx.splash(player.pos.x, 0.3, player.pos.z, 30, 1); toast('🫧 방울 보호막이 구해 줬어요!', 1.8); break;
       case 'catapult': sfx.swoosh(); sfx.roar(); centerMsg('🦎 꼬리 캐터펄트!<small>크레인 지름길로!</small>', 1.4); game.shake = 1; break;
       case 'flung': sfx.roar(); toast('으악! 두둥이 튕겨냈다!', 1.8); game.shake = 1.2; break;
       case 'splash': {
         sfx.splash(); splashFx.splash(player.pos.x, 0.3, player.pos.z, 50, 1.2); game.shake = 0.6;
-        game.falls = player.falls;
-        $('express').classList.add('fail'); $('express').textContent = `🚚 항구 특급 실패 (물에 빠짐 ${player.falls}회)`;
+        chinatown.closeQuiz(true); player.hold = false;
+        $('express').classList.add('fail'); $('express').textContent = `💧 보송보송 실패 (물에 빠짐 ${player.falls}회)`;
         updateStageInfo();
         if (game.mode === 'stage' && player.falls > game.rules.maxFalls) { stageFail(game.rules.maxFalls === 0 ? '바다에 빠지면 안 되는 단계예요' : `바다에 ${player.falls}번 빠졌어요 (허용 ${game.rules.maxFalls}번)`); break; }
-        centerMsg('풍덩! 🌊<small>3초 뒤 ' + (game.lastCp < 0 ? '출발대' : CHECKPOINTS[game.lastCp].name) + '에서 복귀 — 시간은 계속 흘러요</small>', 3);
+        centerMsg('풍덩! 🌊<small>3초 뒤 ' + (game.lastCp < 0 ? '출발대' : game.cps[game.lastCp].name) + '에서 복귀 — 다음엔 배 위로 피해요!</small>', 3);
         break;
       }
       case 'respawn': doRespawn(); break;
@@ -676,16 +1256,15 @@ function handlePlayerEvents() {
 }
 
 function handleMonsterEvents() {
-  const near = player.pos.z > -360 && game.nextCp <= 1;
+  const near = player.pos.z > -360 && game.nextCp <= 2;
   for (const e of monster.events) {
     if (e.type === 'splash') { splashFx.splash(e.x, 0.2, e.z, Math.round(10 * e.size), e.size * 0.7); continue; }
     if (e.type !== 'phase' || game.state !== 'racing') continue;
     switch (e.phase) {
       case 'tailWarn': if (near) { warn('⚠ 꼬리 비늘이 일어선다! 등 쪽으로 피하거나 꼬리 끝에서 점프!', 2.6); sfx.warn(); } break;
       case 'tailSwing': sfx.swoosh(); if (near) game.shake = Math.max(game.shake, 0.5); break;
-      case 'inhale': if (near) { warn('⚠ 두둥이 숨을 크게 들이쉰다 — 곧 잠수! 등에서 벗어나세요', 3.6); } sfx.breath(); break;
-      case 'sink': sfx.splash(); bigSplash(); break;
-      case 'rise': sfx.splash(); bigSplash(); break;
+      case 'inhale': if (near) warn('⚠ 두둥이 숨을 크게 들이쉰다 — 곧 잠수! 등에서 벗어나세요', 3.6); sfx.breath(); break;
+      case 'sink': case 'rise': sfx.splash(); bigSplash(); break;
       case 'tremble': if (near) { warn('⚠ 앞발이 떨린다! 부두 고리에 와이어를 걸어 탈출!', 2.4); sfx.warn(); } break;
       case 'shake': sfx.roar(); if (near) game.shake = Math.max(game.shake, 0.9); break;
       default: break;
@@ -693,65 +1272,113 @@ function handleMonsterEvents() {
   }
   monster.events.length = 0;
 }
-function bigSplash() {
-  for (let i = 4; i < monster.N; i += 6) splashFx.splash(monster.P[i * 3] + (Math.random() - 0.5) * 16, 0.4, monster.P[i * 3 + 2], 18, 1.6);
-}
+function bigSplash() { for (let i = 4; i < monster.N; i += 6) splashFx.splash(monster.P[i * 3] + (Math.random() - 0.5) * 16, 0.4, monster.P[i * 3 + 2], 18, 1.6); }
 
-// ---------- HUD ----------
+// ---------- HUD: 미니맵 (11·22·25: 북쪽이 위, 나를 따라 움직임) ----------
 const mm = $('minimap').getContext('2d');
-const MM = { x0: -95, z0: 60, s: 0.32, w: 200, h: 260 };
-function mmX(x) { return (x - MM.x0) * MM.s + 6; }
-function mmY(z) { return (MM.z0 - z) * MM.s * 0.33 + 4; }
+const MM_TAGS = new Set(['pier', 'ramp', 'quay', 'plaza', 'eastpier', 'npier', 'breakwater', 'brkpad', 'islet', 'land', 'boat', 'boatcabin', 'startpad', 'cranedeck', 'finish', 'tent', 'barricade']);
+let mmShapes = null;
+const mmView = { x: 0, z: 0, init: false };
 function drawMinimap() {
-  const g = mm; const W = MM.w, H = MM.h;
+  const g = mm, W = 200, H = 260, s = 0.6;
+  if (!mmShapes) mmShapes = colliders.list.filter((c) => MM_TAGS.has(c.tag));
+  const f = player.forward(_c);
+  const tx = player.pos.x + f.x * 40, tz = player.pos.z + f.z * 40;
+  if (!mmView.init) { mmView.x = tx; mmView.z = tz; mmView.init = true; }
+  mmView.x += (tx - mmView.x) * 0.08; mmView.z += (tz - mmView.z) * 0.08;
+  const mx = (W / 2 - 20) / s, mz = (H / 2 - 20) / s;
+  mmView.x = clamp(mmView.x, player.pos.x - mx, player.pos.x + mx);
+  mmView.z = clamp(mmView.z, player.pos.z - mz, player.pos.z + mz);
+  const X = (x) => W / 2 + (x - mmView.x) * s, Y = (z) => H / 2 + (z - mmView.z) * s;
   g.clearRect(0, 0, W, H);
-  // 세로로 긴 코스를 보기 좋게: z축은 압축
-  const X = (x) => 10 + (x + 90) * (180 / 170);
-  const Y = (z) => 8 + (40 - z) * (244 / 760);
-  g.fillStyle = 'rgba(210,190,160,0.5)';
-  for (const d of STATIC) {
-    if (d.t === 'rect') g.fillRect(X(d.x0), Y(d.z1), X(d.x1) - X(d.x0), Y(d.z0) - Y(d.z1));
-    else if (d.t === 'ramp') { g.strokeStyle = 'rgba(210,190,160,0.7)'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(d.a[0]), Y(d.a[2])); g.lineTo(X(d.b[0]), Y(d.b[2])); g.stroke(); }
-    else if (d.t === 'cyl' && d.tag === 'islet') { g.beginPath(); g.arc(X(d.x), Y(d.z), d.r * 0.9, 0, Math.PI * 2); g.fill(); }
+  for (const c of mmShapes) {
+    g.fillStyle = c.tag === 'boat' || c.tag === 'boatcabin' ? 'rgba(240,244,255,0.8)' : c.tag === 'finish' ? 'rgba(255,170,70,0.95)' : c.tag === 'tent' ? 'rgba(255,140,90,0.6)' : c.tag === 'barricade' ? 'rgba(255,80,60,0.95)' : 'rgba(210,190,160,0.55)';
+    if (c.kind === 'cyl') { g.beginPath(); g.arc(X(c.cx), Y(c.cz), Math.max(1.5, c.r * s), 0, Math.PI * 2); g.fill(); }
+    else { g.save(); g.translate(X(c.cx), Y(c.cz)); g.rotate(Math.atan2(c.uz, c.ux)); g.fillRect(-c.hl * s, -c.hw * s, c.hl * 2 * s, c.hw * 2 * s); g.restore(); }
   }
-  g.fillStyle = 'rgba(255,140,90,0.6)'; for (const t of TENTS) g.fillRect(X(t.x - t.w / 2), Y(t.z + t.l / 2), t.w, t.l * 0.32);
-  // 괴수
   g.strokeStyle = monster.submerged ? 'rgba(39,211,195,0.25)' : 'rgba(39,211,195,0.9)'; g.lineCap = 'round';
-  for (let i = 0; i < monster.N - 1; i += 2) {
-    g.lineWidth = Math.max(2, monster.rw[i] * 0.9);
-    g.beginPath(); g.moveTo(X(monster.P[i * 3]), Y(monster.P[i * 3 + 2])); g.lineTo(X(monster.P[(i + 2 < monster.N ? i + 2 : i + 1) * 3]), Y(monster.P[(i + 2 < monster.N ? i + 2 : i + 1) * 3 + 2])); g.stroke();
+  for (let i = 0; i < monster.N - 2; i += 2) {
+    g.lineWidth = Math.max(2, monster.rw[i] * s * 1.6);
+    g.beginPath(); g.moveTo(X(monster.P[i * 3]), Y(monster.P[i * 3 + 2])); g.lineTo(X(monster.P[(i + 2) * 3]), Y(monster.P[(i + 2) * 3 + 2])); g.stroke();
   }
-  // 고리
-  for (const r of world.rings) { g.fillStyle = r.broken ? '#a33' : '#ffd24a'; g.beginPath(); g.arc(X(r.pos.x), Y(r.pos.z), 2, 0, Math.PI * 2); g.fill(); }
-  // 소포
-  if (world.parcels) for (const p of world.parcels) { if (p.got) continue; g.fillStyle = '#ff9a3c'; g.strokeStyle = '#fff'; g.lineWidth = 1; g.fillRect(X(p.pos.x) - 3.5, Y(p.pos.z) - 3.5, 7, 7); g.strokeRect(X(p.pos.x) - 3.5, Y(p.pos.z) - 3.5, 7, 7); }
-  // 다음 목표
-  const c = cpCenter(game.nextCp, _c);
-  g.strokeStyle = '#ffb347'; g.lineWidth = 2; g.beginPath(); g.arc(X(c.x), Y(c.z), 6 + Math.sin(game.visualT * 6) * 1.5, 0, Math.PI * 2); g.stroke();
-  // 봇
+  for (const r of world.rings) { g.fillStyle = r.broken ? '#a33' : '#ffd24a'; g.beginPath(); g.arc(X(r.pos.x), Y(r.pos.z), 2.5, 0, Math.PI * 2); g.fill(); }
+  g.font = '12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const sh of ext.shards) if (!sh.got) g.fillText('✨', X(sh.pos.x), Y(sh.pos.z));
+  // 다음 목표 (지도 밖이면 가장자리 화살표)
+  const c = cpCenter(game.nextCp, _tmp);
+  let cx = X(c.x), cy = Y(c.z);
+  const out = cx < 10 || cx > W - 10 || cy < 10 || cy > H - 10;
+  if (out) {
+    const ang = Math.atan2(cy - H / 2, cx - W / 2);
+    cx = clamp(cx, 12, W - 12); cy = clamp(cy, 12, H - 12);
+    g.save(); g.translate(cx, cy); g.rotate(ang); g.fillStyle = '#ffb347';
+    g.beginPath(); g.moveTo(9, 0); g.lineTo(-5, -6); g.lineTo(-5, 6); g.closePath(); g.fill(); g.restore();
+  } else {
+    g.strokeStyle = '#ffb347'; g.lineWidth = 2;
+    g.beginPath(); g.arc(cx, cy, 6 + Math.sin(game.visualT * 6) * 1.5, 0, Math.PI * 2); g.stroke();
+  }
   for (const b of bots) { g.fillStyle = b.state === 'finished' ? '#9ffff3' : '#ff8ad8'; g.beginPath(); g.arc(X(b.pos.x), Y(b.pos.z), 3, 0, Math.PI * 2); g.fill(); }
-  // 나
-  const px = X(player.pos.x), py = Y(player.pos.z);
-  g.save(); g.translate(px, py); g.rotate(-player.yaw); g.fillStyle = '#ffffff'; g.strokeStyle = '#ff6a3a'; g.lineWidth = 2;
-  g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(0, 2); g.lineTo(-5, 5); g.closePath(); g.fill(); g.stroke(); g.restore();
+  for (const r of remotes.values()) { if (!r.visible) continue; g.fillStyle = '#7ab8ff'; g.beginPath(); g.arc(X(r.pos.x), Y(r.pos.z), 3.5, 0, Math.PI * 2); g.fill(); }
+  // 나 (북쪽이 위인 지도에서는 rotate(-yaw)가 바라보는 방향)
+  g.save(); g.translate(X(player.pos.x), Y(player.pos.z)); g.rotate(-player.yaw);
+  g.fillStyle = '#ffffff'; g.strokeStyle = '#ff6a3a'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(0, -8); g.lineTo(5.5, 6); g.lineTo(0, 3); g.lineTo(-5.5, 6); g.closePath(); g.fill(); g.stroke(); g.restore();
+  // 북쪽 표시
+  g.fillStyle = 'rgba(15,12,35,0.7)'; g.fillRect(W / 2 - 22, 3, 44, 18);
+  g.fillStyle = '#ff6a6a'; g.font = '13px "Jua", sans-serif'; g.fillText('북 ▲', W / 2, 12);
 }
-void mmX; void mmY;
 
-function progressScore(cpNext, pos, finishedTime) {
-  if (finishedTime !== null && finishedTime !== undefined) return 1e9 - finishedTime;
-  const c = cpCenter(cpNext, _a);
-  return cpNext * 10000 - Math.hypot(pos.x - c.x, pos.z - c.z);
+function drawCompass() {
+  const cf = camera.getWorldDirection(_a);
+  const heading = headingOf(cf.x, cf.z);
+  const facing = headingOf(-Math.sin(player.yaw), -Math.cos(player.yaw));
+  const marks = [];
+  const c = cpCenter(game.nextCp, _b);
+  const finishNext = game.nextCp >= game.cps.length;
+  marks.push({ deg: bearingTo(player.pos, c), icon: finishNext ? '🗼' : '🎯', color: '#ffd24a', dist: Math.hypot(c.x - player.pos.x, c.z - player.pos.z), main: true });
+  if (!finishNext) marks.push({ deg: bearingTo(player.pos, { x: LIGHTHOUSE.x, z: LIGHTHOUSE.z }), icon: '🗼', color: '#ff9f43' });
+  let best = null, bd = Infinity;
+  for (const s of ext.shards) { if (s.got) continue; const d = (s.pos.x - player.pos.x) ** 2 + (s.pos.z - player.pos.z) ** 2; if (d < bd) { bd = d; best = s; } }
+  if (best) marks.push({ deg: bearingTo(player.pos, best.pos), icon: '✨', color: '#fff2a8' });
+  compass.draw(heading, facing, marks);
 }
+
+function rankList() {
+  const list = [];
+  const meFin = game.state === 'finished' && game.finishTime !== null && game.result && game.result.ok !== false && game.mode !== 'endless';
+  list.push({ name: game.nick, me: true, fin: meFin, score: meFin ? 1e9 - game.finishTime : game.nextCp * 1000 + (START.z - player.pos.z) });
+  for (const b of bots) list.push({ name: b.name, fin: b.state === 'finished', score: b.state === 'finished' ? 1e9 - b.finishTime : (b.cp + 1) * 1000 + (START.z - b.pos.z) });
+  if (game.mode === 'online' && Net.room) {
+    for (const r of remotes.values()) {
+      if (!r.cur) continue;
+      const res = (Net.room.results || {})[r.pid]; const fin = !!(res && res.time > 0);
+      list.push({ name: r.nick, fin, score: fin ? 1e9 - res.time : (r.cur.cp || 0) * 1000 + (START.z - r.cur.z) });
+    }
+  }
+  list.sort((a, b) => b.score - a.score);
+  return list;
+}
+
 let rankTimer = 0;
 function updateHud(dt) {
-  if (game.state !== 'racing' && game.state !== 'countdown' && game.state !== 'finished') return;
-  const remain = game.rules.timeLimit - game.raceTime;
-  $('timer').textContent = fmt(remain);
-  $('timer').classList.toggle('low', remain < 30);
-  $('elapsed').textContent = '기록 ' + fmt(game.state === 'finished' && game.finishTime ? game.finishTime : game.raceTime);
+  const st = game.state;
+  if (st !== 'racing' && st !== 'countdown' && st !== 'finished') return;
+  const R = game.rules;
+  if (R.endless) {
+    $('timer').textContent = fmt(game.raceTime); $('timer').classList.remove('low');
+    $('elapsed').textContent = `🔁 ${game.laps}바퀴 · ${endlessScore().toLocaleString()}점`;
+    $('lapBox').innerHTML = `🌊 끝없는 파도<br>🔁 ${game.laps}바퀴 · ✨ ${game.endlessShards}개<br><b>${endlessScore().toLocaleString()}점</b><br><small>그만하려면 Esc 또는 🏠</small>`;
+  } else {
+    const remain = R.timeLimit - game.raceTime;
+    $('timer').textContent = fmt(remain);
+    $('timer').classList.toggle('low', remain < 30);
+    $('elapsed').textContent = '기록 ' + fmt(st === 'finished' && game.finishTime ? game.finishTime : game.raceTime);
+  }
   $('speed').textContent = Math.round(player.speed * 3.6);
-  $('boostBar').firstElementChild.style.width = Math.max(0, Math.min(1, player.boost / 1.6)) * 100 + '%';
-  // 조준
+  $('boostBar').firstElementChild.style.width = clamp(player.boost / 2, 0, 1) * 100 + '%';
+  const nm = player.st.nitroMax;
+  $('nitroIcons').innerHTML = '🔥'.repeat(player.nitro) + '<span class="off">' + '🔥'.repeat(Math.max(0, nm - player.nitro)) + '</span>';
+  $('gaugeBar').firstElementChild.style.width = clamp(player.gauge, 0, 1) * 100 + '%';
   const lock = $('lock');
   if (currentTarget) {
     _proj.copy(currentTarget.pos).project(camera);
@@ -760,29 +1387,35 @@ function updateHud(dt) {
     lock.classList.add('show'); $('crosshair').classList.add('on');
   } else { lock.classList.remove('show'); $('crosshair').classList.remove('on'); }
   $('crosshair').style.display = player.wire ? 'none' : '';
-  // 상황 힌트
-  if (game.state === 'racing' && player.state === 'ride' && game.hintTimer <= 0) {
-    const g = player.ground.monster;
-    const nearLight = game.nextCp >= CHECKPOINTS.length && Math.hypot(player.pos.x - FINISH.center[0], player.pos.z - FINISH.center[2]) < 70;
-    if (player.wire && player.wire.auto) $('hint').textContent = '자동으로 날아가는 중! 청록 원에 착지해요';
-    else if (player.wire) $('hint').textContent = '손을 떼면 청록 원으로 발사!';
-    else if (player.assist > 0) $('hint').textContent = '';
-    else if (nearLight && currentTarget) $('hint').textContent = 'E 톡! (또는 클릭) 등대 옥상으로 자동 착지';
-    else if (g && g.onTail && monster.state.phase === 'tailSwing' && g.tailF > 0.45) $('hint').textContent = '지금 Space! 꼬리 캐터펄트 →';
-    else if (currentTarget) $('hint').textContent = 'E 톡! (또는 클릭) → 청록 원으로 자동 비행';
-    else $('hint').textContent = '';
-    $('hint').classList.toggle('show', !!$('hint').textContent);
+  if (st === 'racing' && player.state === 'ride' && game.hintTimer <= 0) {
+    const gq = player.ground.monster;
+    const nc = game.cps[game.nextCp];
+    let h = '';
+    if (player.hold) h = '';
+    else if (player.wire && player.wire.auto) h = '자동으로 날아가는 중! 청록 원에 착지해요';
+    else if (player.wire) h = 'A/D 방향 · W 흔들기 · 손을 떼면 바라보는 쪽으로 발사!';
+    else if (player.assist > 0) h = '';
+    else if (nc && nc.gate && player.pos.z < nc.center[2] - 30) h = `🔙 ${nc.name}을(를) 놓쳤어요! 나침반 🎯을 따라 돌아가요`;
+    else if (gq && gq.onTail && monster.state.phase === 'tailSwing' && gq.tailF > 0.45) h = '지금 Space! 꼬리 캐터펄트 →';
+    else if (currentTarget) h = COARSE ? '🪢 와이어 버튼 톡! → 자동 비행' : 'E 톡! (또는 클릭) → 청록 원으로 자동 비행';
+    $('hint').textContent = h;
+    $('hint').classList.toggle('show', !!h);
   }
-  // 순위
   rankTimer -= dt;
-  if (game.mode === 'vs' && rankTimer <= 0) {
+  if ((game.mode === 'vs' || game.mode === 'online' || R.rival) && rankTimer <= 0) {
     rankTimer = 0.25;
-    const list = bots.map((b) => ({ name: b.name, score: progressScore(b.cp + 1, b.pos, b.finishTime), fin: b.state === 'finished', me: false }));
-    list.push({ name: game.nick, score: progressScore(game.nextCp, player.pos, game.state === 'finished' ? game.finishTime : null), fin: game.state === 'finished' && game.finishTime !== null, me: true });
-    list.sort((a, b) => b.score - a.score);
-    $('rankBox').innerHTML = list.map((x, i) => `<div class="${x.me ? 'me' : ''} ${x.fin ? 'fin' : ''}"><span>${i + 1}. ${x.name}</span><span>${x.fin ? '🏁' : ''}</span></div>`).join('');
+    $('rankBox').innerHTML = rankList().map((x, i) => `<div class="${x.me ? 'me' : ''} ${x.fin ? 'fin' : ''}"><span>${i + 1}. ${esc(x.name)}</span><span>${x.fin ? '🏁' : ''}</span></div>`).join('');
   }
+  const ca = chaser.active && st === 'racing';
+  $('chaserBox').classList.toggle('show', ca);
+  if (ca) {
+    $('chaserBox').textContent = `👻 먹구름 유령 ${Math.round(chaser.gap)}m`;
+    $('chaserBox').classList.toggle('near', chaser.gap < 20);
+    $('dangerVignette').style.opacity = clamp((28 - chaser.gap) / 22, 0, 1);
+  } else $('dangerVignette').style.opacity = 0;
+  $('frost').classList.toggle('show', player.freeze > 0);
   drawMinimap();
+  drawCompass();
   const fast = player.speed > 30 || player.boost > 0;
   $('speedlines').style.opacity = fast ? Math.min(0.9, (player.speed - 24) / 20 + (player.boost > 0 ? 0.3 : 0)) : 0;
 }
@@ -802,28 +1435,71 @@ function loop(now) {
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) dt = 0.016; dt = Math.min(dt, 0.05);
   if (crashed) return;
-  try {
-    frame(dt);
-  } catch (e) { crashed = true; showError(e); }
+  try { frame(dt); } catch (e) { crashed = true; showError(e); }
+}
+
+function racingFrame(dt) {
+  currentTarget = findTarget();
+  world.setRingTarget(currentTarget);
+  if (input.wire && !player.wire && currentTarget) tryAttach(false);
+  let landing = null;
+  if (player.state === 'ride') {
+    if (player.wire) landing = player.wire.ring.exit && player.towardExit(player.wire) ? player.wire.ring.exit : null;
+    else if (player.assist <= 0 && currentTarget) landing = currentTarget.exit;
+  }
+  world.setLanding(landing);
+  if (chinatown.tryTrigger(dt, player)) { player.hold = true; if (player.drifting) player.endDrift(false); }
+  const ev = chaser.update(dt, player, true);
+  if (ev === 'appear') { warn('👻 먹구름 유령이 나타났다! 뒤를 조심해요!', 2.6); sfx.warn(); }
+  else if (ev === 'caught') onCaught();
+  if (chaser.active && chaser.gap < 30) {
+    game.heartT -= dt;
+    if (game.heartT <= 0) { sfx.heartbeat(clamp(1 - chaser.gap / 40, 0.3, 1)); game.heartT = 0.35 + (chaser.gap / 30) * 0.8; }
+  }
+  if (game.rules.endless) {
+    game.shardCd -= dt;
+    if (game.shardCd <= 0 && shardsLeft() < 6) { spawnEndlessShard(); game.shardCd = 4; }
+  }
+  if (game.mode === 'online') { game.netT += dt; if (game.netT >= 1 / 12) { game.netT = 0; sendLive(); } }
+  if (player.state === 'ride' && (input.up || (input.ay || 0) > 0.2 || player.boost > 0) && Math.random() < 0.9) {
+    const back = _a.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+    glowFx.emit(player.pos.x + back.x * 1.3, player.pos.y + 0.35, player.pos.z + back.z * 1.3, back.x * 4 + (Math.random() - 0.5), 0.5, back.z * 4 + (Math.random() - 0.5), 0.35, player.boost > 0 ? 0.5 : 0.3, player.boost > 0 ? 0xffb040 : 0x5ff6ff, 0, 2);
+  }
+  if (player.drifting && player.grounded) {
+    const col = player.gauge > 0.66 ? 0xff5a3a : player.gauge > 0.33 ? 0xffb040 : 0x5ff6ff;
+    const bx = Math.sin(player.yaw), bz = Math.cos(player.yaw), sx = Math.cos(player.yaw), sz = -Math.sin(player.yaw);
+    for (const s of [-1, 1]) if (Math.random() < 0.8) glowFx.emit(player.pos.x + bx + sx * s * 0.4, player.pos.y + 0.2, player.pos.z + bz + sz * s * 0.4, (Math.random() - 0.5) * 4, 2 + Math.random() * 2, (Math.random() - 0.5) * 4, 0.35, 0.28, col, 9, 1);
+  }
+  if (player.state === 'ride' && player.grounded && player.speed > 12 && player.pos.y < 9 && Math.random() < 0.3) {
+    splashFx.emit(player.pos.x, player.pos.y + 0.1, player.pos.z, (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2, 0.5, 0.35, 0xe8dcc8, 4, 1);
+  }
 }
 
 function frame(dt) {
   const st = game.state;
   if (!game.paused) game.visualT += dt;
-  if (st === 'menu' || st === 'login') {
+  perfMonitor(dt);
+  if (st === 'menu' || st === 'login' || st === 'loading') {
     game.attractT += dt;
     monster.update(game.attractT % 60 + 5, dt);
     handleMonsterEvents();
   } else if (st === 'countdown' && !game.paused) {
-    game.countdown -= dt;
+    if (game.mode === 'online' && Net.room && Net.room.meta) game.countdown = (Net.room.meta.startAt - Net.now()) / 1000 + 0.5;
+    else game.countdown -= dt;
     monster.update(0, dt);
     const n = Math.ceil(game.countdown - 0.5);
-    if (n !== game.lastCountShown) {
+    if (n !== game.lastCountShown && n <= 3) {
       game.lastCountShown = n;
       if (n > 0) { centerMsg(String(n), 0.9); sfx.count(n); }
-      else { centerMsg('GO!<small>' + (game.mode === 'stage' ? `STAGE ${game.rules.stage}` + (game.rules.parcels.length ? ` · 소포 ${game.rules.parcels.length}개 모으고 ` : ' · ') + '등대 옥상까지!' : '등대 옥상까지 배달!') + '</small>', 1.2); sfx.count(0); }
+      else {
+        const R = game.rules;
+        const sub = game.mode === 'stage' ? `STAGE ${R.stage}` + (R.shards.length ? ` · 등불 조각 ${R.shards.length}개 모으고 ` : ' · ') + '등대 옥상까지!'
+          : R.endless ? '끝없는 파도! 원할 때 Esc로 끝내요' : '등대 옥상까지 달려요!';
+        centerMsg('GO!<small>' + sub + '</small>', 1.2); sfx.count(0);
+      }
     }
     if (game.countdown <= 0.5) { game.state = 'racing'; game.acc = 0; for (const b of bots) b.state = 'run'; }
+    if (game.mode === 'online') { game.netT += dt; if (game.netT >= 0.25) { game.netT = 0; sendLive(); } }
     player.updateVisual(dt, env);
   } else if (st === 'racing' && !game.paused) {
     game.acc += dt;
@@ -831,45 +1507,39 @@ function frame(dt) {
     while (game.acc >= FIXED && steps < 8 && game.state === 'racing') { simStep(FIXED); game.acc -= FIXED; steps++; }
     if (steps >= 8) game.acc = 0;
     handleMonsterEvents();
-    currentTarget = findTarget();
-    world.setRingTarget(currentTarget);
-    // 와이어 키를 누르고 있으면 고리가 잡히는 순간 자동으로 걸기
-    if (input.wire && !player.wire && currentTarget) tryAttach(false);
-    // 착지 예정 지점 표시
-    const lr = player.wire ? player.wire.ring : (player.assist > 0 ? null : currentTarget);
-    world.setLanding(player.state === 'ride' && lr ? lr.exit : null);
+    if (game.state === 'racing') racingFrame(dt);
     player.updateVisual(dt, env);
-    // 보드 불꽃 파티클
-    if (player.state === 'ride' && (input.up || player.boost > 0) && Math.random() < 0.9) {
-      const back = _a.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
-      glowFx.emit(player.pos.x + back.x * 1.3, player.pos.y + 0.35, player.pos.z + back.z * 1.3, back.x * 4 + (Math.random() - 0.5), 0.5, back.z * 4 + (Math.random() - 0.5), 0.35, player.boost > 0 ? 0.5 : 0.3, player.boost > 0 ? 0xffb040 : 0x5ff6ff, 0, 2);
-    }
-    if (player.state === 'ride' && player.grounded && player.speed > 12 && player.pos.y < 9 && Math.random() < 0.3) {
-      splashFx.emit(player.pos.x, player.pos.y + 0.1, player.pos.z, (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2, 0.5, 0.35, 0xe8dcc8, 4, 1);
-    }
   } else if (st === 'finished') {
-    game.postT += dt; monster.update(game.raceTime + game.postT, dt);
+    game.postT += dt; monster.update(game.monsterT + game.postT, dt);
     handleMonsterEvents();
     for (const b of bots) b.pose(dt, false, 0);
     player.updateVisual(dt, env);
+    currentTarget = null;
   }
-  if (player) player.rider.visible = !(st === 'menu' || st === 'login' || st === 'loading');
+  const inGame = !(st === 'menu' || st === 'login' || st === 'loading');
+  if (player) player.rider.visible = inGame;
+  if (!inGame) { player.ice.visible = false; player.bubble.visible = false; player.wireMesh.visible = false; }
   if (st !== 'racing' && world) world.setLanding(null);
-  for (const b of bots) b.rider.visible = st !== 'menu';
+  for (const b of bots) b.rider.visible = inGame;
+  items.updateGull(inGame && player.gullT > 0 && player.assist > 0, player.pos, player.yaw, game.visualT, player.scaleNow);
   world.update(game.visualT, dt, camera.position);
   world.updateMonsterFoam(monster);
-  world.updateParcels(game.visualT, monster);
+  ext.update(game.visualT, dt);
+  ext.updateShards(game.visualT, monster);
+  items.update(game.visualT, game.paused ? 0 : dt, monster);
+  const bunHit = chinatown.update(game.visualT, game.paused ? 0 : dt, player, st === 'racing' && !game.paused);
+  if (bunHit) { sfx.bump(); toast('🥯 공갈빵에 쿵! 날아간다~', 1.6); game.shake = 0.5; }
+  updateRemotes(dt);
   monster.updateMesh(game.paused ? 0 : dt);
-  world.followShadow(st === 'menu' || st === 'login' ? _c.set(0, 0, -170) : player.pos);
+  world.followShadow(inGame ? player.pos : _c.set(0, 0, -170));
   if (!game.paused) { splashFx.update(dt); glowFx.update(dt); }
-  if (game.state === 'racing' || game.state === 'countdown') updatePillarPos();
+  if (st === 'racing' || st === 'countdown') updatePillarPos();
   updateCamera(dt);
   tickTimers(dt);
   updateHud(dt);
-  sfx.motion(player.speed, player.boost > 0, !player.grounded, game.state === 'racing' && !game.paused && player.state === 'ride', game.visualT);
+  sfx.motion(player.speed, player.boost > 0, !player.grounded, st === 'racing' && !game.paused && player.state === 'ride', game.visualT, player.drifting);
   composer.render();
 }
-function updatePillarPos() { if (game.nextCp === 0) world.pillar.position.copy(cpCenter(0, _c)); }
 
 window.addEventListener('resize', () => {
   const w = window.innerWidth, h = window.innerHeight;
@@ -878,7 +1548,7 @@ window.addEventListener('resize', () => {
   if (splashFx) { splashFx.resize(h); glowFx.resize(h); }
 });
 
-// 디버그/테스트용 핸들 (콘솔에서 확인)
-window.__rift = { game, startStage, makeStage, setChapter, get sfx() { return sfx; }, get player() { return player; }, get monster() { return monster; }, get world() { return world; }, colliders, startRace, enterMenu, passCheckpoint, camera, get bots() { return bots; }, simStep, input, FIXED };
+// 디버그용 (F12 콘솔에서 확인)
+window.__rift = { game, startStage, makeStage, setChapter, get sfx() { return sfx; }, get player() { return player; }, get monster() { return monster; }, get world() { return world; }, get ext() { return ext; }, colliders, startRace, enterMenu, camera, get bots() { return bots; }, input, Net, setQuality };
 
 boot();
