@@ -1,5 +1,6 @@
 // 24. 먹구름 유령 — 플레이어가 지나간 길을 그대로 따라오며 점점 빨라진다
 import * as THREE from 'three';
+import { speedFactor } from './speed.js';
 
 export class Chaser {
   constructor(scene) {
@@ -13,19 +14,25 @@ export class Chaser {
     }
     const eyeM = new THREE.MeshStandardMaterial({ color: 0xff3050, emissive: 0xff1030, emissiveIntensity: 3 });
     for (const s of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), eyeM); e.scale.set(1, 0.6, 0.5); e.position.set(s * 0.55, 0.25, 1.45); e.rotation.z = -s * 0.35; this.g.add(e);
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), eyeM);
+      e.scale.set(1, 0.6, 0.5); e.position.set(s * 0.55, 0.25, 1.45); e.rotation.z = -s * 0.35; this.g.add(e);
     }
-    const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 6, 12, Math.PI), eyeM); mouth.position.set(0, -0.5, 1.5); this.g.add(mouth);
+    const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 6, 12, Math.PI), eyeM);
+    mouth.position.set(0, -0.5, 1.5); this.g.add(mouth);
     this.p = new THREE.Vector3(); this.trail = []; this.idx = 0;
     this.enabled = false; this.active = false; this.gap = Infinity; this.cool = 0;
     this._v = new THREE.Vector3(); this.t = 0;
+    this.speed0 = 14; this.speed = 14; this.accel = 0.1; this.max = 25; this.timer = 6;
   }
 
+  // 🏎 속도 단계에 맞춰 유령 속도도 함께 조절한다
   reset(enabled, o = {}) {
+    const f = speedFactor();
     this.enabled = !!enabled; this.active = false; this.g.visible = false;
     this.trail.length = 0; this.idx = 0;
     this.timer = o.delay !== undefined ? o.delay : 6;
-    this.speed0 = o.speed || 14; this.speed = this.speed0; this.accel = o.accel || 0.1; this.max = o.max || 25;
+    this.speed0 = (o.speed || 14) * f; this.speed = this.speed0;
+    this.accel = (o.accel || 0.1) * f; this.max = (o.max || 25) * f;
     this.cool = 0; this.gap = Infinity;
   }
 
@@ -35,7 +42,6 @@ export class Chaser {
     if (this.trail.length > 5000 && this.idx > 1500) { this.trail.splice(0, this.idx - 200); this.idx = 200; }
   }
 
-  // 복귀(순간이동) 했을 때: 플레이어 뒤쪽 back 미터에서 다시 따라오게
   relocate(pos, yaw, back = 38) {
     this.trail.length = 0; this.idx = 0;
     this.p.set(pos.x + Math.sin(yaw) * back, pos.y + 5, pos.z + Math.cos(yaw) * back);
@@ -68,8 +74,7 @@ export class Chaser {
     this.gap = this.p.distanceTo(chest);
     this.g.position.copy(this.p); this.g.position.y += Math.sin(this.t * 2.5) * 0.4;
     this.g.lookAt(chest.x, this.g.position.y, chest.z);
-    const s = 1 + 0.06 * Math.sin(this.t * 6);
-    this.g.scale.setScalar(s);
+    this.g.scale.setScalar(1 + 0.06 * Math.sin(this.t * 6));
     for (const pf of this.puffs) pf.m.position.y = pf.y + Math.sin(this.t * 3 + pf.ph) * 0.15;
     if (playing && this.gap < 2.6 && this.cool <= 0 && player.state === 'ride') {
       this.cool = 5; this.knockBack(38);
@@ -78,7 +83,6 @@ export class Chaser {
     return null;
   }
 
-  // 잡은 뒤 다시 뒤로 물러난다
   knockBack(dist) {
     if (!this.trail.length) return;
     let acc = 0; let i = Math.min(this.idx, this.trail.length - 1);
