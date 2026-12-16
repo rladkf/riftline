@@ -1,15 +1,15 @@
-// 대전 상대(AI 배달원) — 코스 경로를 따라 달리며 실수하면 바다에 빠진다
+// 컴퓨터 라이벌 — 코스 경로를 따라 달리며 실수하면 바다에 빠진다. 밀치기·바나나에 반응한다
 import * as THREE from 'three';
 import { BOT_ROUTES, START, WATER_Y } from './course.js';
-import { buildRider, poseRider } from './player.js';
+import { buildRider, poseRider, statsOf } from './characters.js';
 import { makeTextSprite } from './world.js';
 
 export const BOT_PROFILES = [
-  { name: '모모', colors: { jacket: 0x4cc9f0, cap: 0x14213d, strip: 0xffd166, scarf: 0xffffff } },
-  { name: '끼룩', colors: { jacket: 0xf9f9f9, cap: 0xf4a261, strip: 0xff5d8f, scarf: 0x2a9d8f } },
-  { name: '파도', colors: { jacket: 0x06d6a0, cap: 0x073b4c, strip: 0x8cffda, scarf: 0xef476f } },
-  { name: '해랑', colors: { jacket: 0x9b5de5, cap: 0x22223b, strip: 0xf15bb5, scarf: 0xfee440 } },
-  { name: '조이', colors: { jacket: 0xffbe0b, cap: 0x3a0ca3, strip: 0x00f5d4, scarf: 0x3a86ff } },
+  { name: '모모', char: 'nyang' },
+  { name: '끼룩', char: 'pengi' },
+  { name: '파도', char: 'bolt' },
+  { name: '해랑', char: 'toto' },
+  { name: '조이', char: 'gomdol' },
 ];
 const DIFF = {
   easy: { speed: 12.5, fail: 0.22 },
@@ -25,26 +25,44 @@ function buildPath(nodes) {
 }
 
 export class Bot {
-  constructor(scene, profile, idx, difficulty, speedMul = 1) {
-    this.name = profile.name; this.idx = idx;
-    this.rider = buildRider(profile.colors); scene.add(this.rider);
+  constructor(scene, profile, idx, difficulty, speedMul = 1, routeName = null) {
+    this.name = profile.name; this.idx = idx; this.char = profile.char;
+    this.rider = buildRider(profile.char); scene.add(this.rider);
     const tag = makeTextSprite(profile.name, { scale: 0.034, bg: 'rgba(0,0,0,0.55)' });
-    tag.material.sizeAttenuation = false; tag.material.opacity = 0.85; tag.position.y = 2.8; this.rider.add(tag);
+    tag.material.sizeAttenuation = false; tag.material.opacity = 0.85; tag.position.y = 3.0; this.rider.add(tag);
     const d = DIFF[difficulty] || DIFF.normal;
+    this.weight = statsOf(profile.char).weight;
     this.base = d.speed * speedMul * (0.93 + Math.random() * 0.14);
     this.failRate = d.fail;
-    this.routeName = Math.random() < 0.5 ? 'short' : 'wide';
+    this.routeName = routeName || (Math.random() < 0.5 ? 'short' : 'wide');
     this.path = buildPath(BOT_ROUTES[this.routeName]);
-    this.lane = (idx - 2) * 1.1;
+    this.baseLane = (idx - 2) * 1.1;
     this.reset();
   }
 
   reset() {
     this.s = 0; this.state = 'ready'; this.cp = -1; this.cpS = 0; this.finishTime = null; this.timer = 0;
-    this.pos = new THREE.Vector3(START.x + this.lane, START.y, START.z + 1.5 + (this.idx % 2) * 2);
-    this.yaw = 0; this.lean = 0; this.prevYaw = 0; this.time = 0; this.failPlanned = -1; this.vel = new THREE.Vector3();
+    this.lane = this.baseLane; this.slipT = 0; this.spin = 0; this.bumpCd = 0;
+    this.pos = new THREE.Vector3(START.x + this.baseLane, START.y, START.z + 1.5 + (this.idx % 2) * 2);
+    this.yaw = 0; this.lean = 0; this.time = 0; this.failPlanned = -1; this.vel = new THREE.Vector3();
     this.airSeg = -1; this.speedNow = 0;
     this.rider.position.copy(this.pos); this.rider.rotation.y = 0;
+  }
+
+  get speed() { return this.state === 'run' ? this.speedNow : 0; }
+
+  // 바나나를 밟음
+  slip(t = 1.4) {
+    if (this.state !== 'run' || this.weight >= 1.4 || this.slipT > 0) return false;
+    this.slipT = t; this.speedNow *= 0.5; return true;
+  }
+  // 다른 선수에게 밀림 (dx: 상대 → 나 방향의 x)
+  bump(dx, dz, otherWeight) {
+    if (this.state !== 'run' || this.bumpCd > 0) return;
+    const ratio = otherWeight / this.weight;
+    this.lane = Math.max(-9, Math.min(9, this.lane + Math.sign(dx || 1) * Math.min(5, 2 * ratio)));
+    this.speedNow *= Math.max(0.5, 1 - 0.2 * ratio);
+    this.bumpCd = 0.4;
   }
 
   segAt(s) {
@@ -53,11 +71,10 @@ export class Bot {
     return i;
   }
 
-  // 경로 위 위치 계산 (지면 모드는 실제 지형 높이를 따른다)
   sample(s, env, out) {
     const p = this.path.pts; const i = this.segAt(s); const a = p[i], b = p[i + 1];
     const t = Math.min(1, Math.max(0, (s - a.s) / (b.s - a.s || 1)));
-    const x = a.x + (b.x - a.x) * t + this.lane * 0.5 * (1 - Math.abs(t - 0.5));
+    const x = a.x + (b.x - a.x) * t + this.lane * 0.6 * (1 - Math.abs(t - 0.5));
     const z = a.z + (b.z - a.z) * t;
     let y, air = false, ground = null;
     if (a.m === 'a' || b.m === 'a') {
@@ -71,7 +88,7 @@ export class Bot {
       if (a.y === 0 || b.y === 0) {
         const m = env.monster.topAt(x, z);
         ground = m ? m.y : null;
-        if (m) this.monsterQ = m; else this.monsterQ = null;
+        this.monsterQ = m || null;
       } else {
         const g = env.colliders.groundAt(x, z, yRef + 2);
         ground = g.y > -Infinity ? g.y : null;
@@ -85,6 +102,8 @@ export class Bot {
 
   update(dt, raceTime, env) {
     this.time += dt;
+    if (this.bumpCd > 0) this.bumpCd -= dt;
+    if (this.slipT > 0) { this.slipT -= dt; this.spin += dt * 14; } else this.spin *= Math.exp(-dt * 10);
     if (this.state === 'ready' || this.state === 'finished') { this.pose(dt, false, 0); return; }
     if (this.state === 'falling') {
       this.vel.y -= 32 * dt; this.pos.addScaledVector(this.vel, dt);
@@ -96,27 +115,24 @@ export class Bot {
     if (this.state === 'drowned') {
       this.timer -= dt; if (!this.crashed) this.pos.y = env.waveAt(this.pos.x, this.pos.z) - 0.6;
       if (this.timer <= 0) {
-        // 마지막 체크포인트로 복귀 (괴수가 잠수 중이면 기다림)
         const onMonster = this.cp === 0;
-        if (onMonster && env.monster.submerged) { this.timer = 0.3; }
-        else { this.s = this.cp >= 0 ? this.cpS : 0; this.state = 'run'; this.speedNow = 4; this.failPlanned = -1; }
+        if (onMonster && env.monster.submerged) this.timer = 0.3;
+        else { this.s = this.cp >= 0 ? this.cpS : 0; this.state = 'run'; this.speedNow = 4; this.failPlanned = -1; this.lane = this.baseLane; }
       }
       this.pose(dt, false, 0); return;
     }
     // 달리기
+    this.lane += (this.baseLane - this.lane) * Math.min(1, dt * 0.35);
     const seg = this.segAt(this.s); const a = this.path.pts[seg], b = this.path.pts[seg + 1];
     const isAir = a.m === 'a' || b.m === 'a';
-    const target = this.base * (isAir ? 1.35 : 1) * (1 + 0.07 * Math.sin(this.time * 0.37 + this.idx * 2));
+    const target = this.base * (isAir ? 1.35 : 1) * (1 + 0.07 * Math.sin(this.time * 0.37 + this.idx * 2)) * (this.slipT > 0 ? 0.3 : 1);
     this.speedNow += (target - this.speedNow) * Math.min(1, dt * 1.5);
-    // 공중 구간 진입 시 실수 여부 결정
     if (isAir && this.airSeg !== seg) {
       this.airSeg = seg;
-      // 지면에서 도약하는 구간에서만 실수 판정
       this.failPlanned = (a.m === 'g' && Math.random() < this.failRate) ? 0.3 + Math.random() * 0.4 : -1;
     }
     const prev = this.pos.clone();
     this.s += this.speedNow * dt;
-    // 체크포인트 통과
     for (let k = seg; k <= Math.min(this.path.pts.length - 1, this.segAt(this.s) + 1); k++) {
       const n = this.path.pts[k];
       if (n.cp !== undefined && this.s >= n.s && this.cp < n.cp) { this.cp = n.cp; this.cpS = n.s; }
@@ -124,22 +140,19 @@ export class Bot {
     if (this.s >= this.path.total) {
       this.s = this.path.total; this.state = 'finished'; this.finishTime = raceTime;
       const end = this.path.pts[this.path.pts.length - 1];
-      this.pos.set(end.x + this.lane * 0.6, 40, end.z + (this.idx % 3) * 1.4);
+      this.pos.set(end.x + this.baseLane * 0.6, 40, end.z + (this.idx % 3) * 1.4);
       env.onBotFinish && env.onBotFinish(this);
       return;
     }
     const info = this.sample(this.s, env, this.pos);
-    // 실수: 공중 구간 중간에서 추락
     if (info.air && this.failPlanned > 0) {
       const t = (this.s - a.s) / (b.s - a.s || 1);
       if (t > this.failPlanned) { this.state = 'falling'; this.vel.set((this.pos.x - prev.x) / dt * 0.5, 2, (this.pos.z - prev.z) / dt * 0.5); this.failPlanned = -1; return; }
     }
-    // 지면이 없거나 물 아래 → 추락
     if (!info.air && (info.ground === null || info.ground < WATER_Y + 0.3)) {
       this.state = 'falling'; this.vel.set((this.pos.x - prev.x) / dt * 0.6, 3, (this.pos.z - prev.z) / dt * 0.6);
       this.pos.copy(prev); return;
     }
-    // 괴수에게 튕김
     if (!info.air && this.monsterQ && Math.hypot(this.monsterQ.vx, this.monsterQ.vz) > 9.5) {
       this.state = 'falling'; this.vel.set(this.monsterQ.vx, 10, this.monsterQ.vz); return;
     }
@@ -155,10 +168,9 @@ export class Bot {
 
   pose(dt, air, speed) {
     this.rider.position.copy(this.pos);
-    this.rider.rotation.y = this.yaw;
+    this.rider.rotation.y = this.yaw + this.spin;
     poseRider(this.rider, { time: this.time, lean: THREE.MathUtils.clamp(this.lean, -0.4, 0.4), pitch: air ? -0.1 : 0, crouch: Math.min(0.8, speed / 30), wire: air && speed > 0, air, speed, throttle: speed > 0 ? 1 : 0, boost: false });
   }
 
-  // 진행률 (순위 계산용)
   progress() { return this.state === 'finished' ? 1e9 - this.finishTime : this.s; }
 }
