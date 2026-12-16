@@ -24,6 +24,7 @@
 | E | 와이어 (톡=자동, 꾹=직접 스윙) |
 | 마우스 드래그 · 휠 | 시점 360° · 확대 |
 | 1~4 | 차이나타운 중국어 퀴즈 |
+| B | 🥟 셩지엔빠오 먹으며 쉬기 (시간 멈춤) |
 | Enter / Esc / R / M | 일시정지 / 끝내기 / 체크포인트 / 소리 |
 
 모바일: 왼쪽 조이스틱 + 오른쪽 버튼, 화면 오른쪽 드래그로 시점 회전
@@ -36,6 +37,7 @@
 - `js/main.js` 상태·입력·카메라·규칙·HUD·온라인 연결
 - `js/player.js` 물리(진자 와이어·드리프트·니트로) · `js/characters.js` 캐릭터 7종
 - `js/stages.js` 60단계 · `js/extras.js` 배·아이템·루트 관문 데이터 · `js/layouts.js` 코스(관문 순서)
+- `js/bao.js` 셩지엔빠오(퀴즈 보상·쉼터) · `js/coursemap.js` 코스 미리보기 지도
 - `js/filter.js` 고운 말 지킴이(닉네임·비밀번호·방 이름·채팅) · `js/chinatown-plus.js` 중국풍 장식·퀴즈 상인
 - `js/world.js` + `js/world-ext.js` 월드 · `js/chinatown.js` 차이나타운·중국어 퀴즈
 - `js/items.js` 아이템 · `js/chaser.js` 먹구름 유령 · `js/bots.js` 컴퓨터 라이벌
