@@ -160,3 +160,18 @@ tr.hl td { background: rgba(255, 210, 74, 0.18); color: #fff2b8; font-weight: 70
   #warn { top: 160px; white-space: normal; max-width: 90vw; text-align: center; }
 }
 @media (max-width: 760px) { .cards { flex-direction: column; } .logo { font-size: 44px; } }
+
+/* 🧭 나침반 (화면 위 가운데) */
+#compass { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); width: 400px; height: 52px; pointer-events: none; }
+#chaserBox { top: 116px; }
+#warn { top: 156px; }
+@media (max-width: 1100px) {
+  #compass { top: 14px; }
+  #cpBar { top: 182px; }
+  #chaserBox { top: 72px; }
+  #warn { top: 112px; }
+}
+body.touch #compass { top: 6px; width: min(300px, 46vw); height: 39px; }
+body.touch #express, body.touch #stageInfo, body.touch #lapBox { top: 50px; }
+body.touch #chaserBox { top: 84px; }
+body.touch #warn { top: 118px; }
