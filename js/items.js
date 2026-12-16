@@ -108,4 +108,95 @@ export class Items {
         const g = new THREE.Group();
         const m = new THREE.Mesh(this.boxGeo, this.boxMat); m.castShadow = true; g.add(m);
         const glow = new THREE.Sprite(this.glowMat); glow.scale.set(4.5, 4.5, 1); g.add(glow);
-        const label = new THREE.Sprite(this.labelMat); label.scale.set(3.4, 0.95, 1); label.position.y = 2.0;
+        const label = new THREE.Sprite(this.labelMat); label.scale.set(3.4, 0.95, 1); label.position.y = 2.0; g.add(label);
+        const onMonster = !Array.isArray(s);
+        let ring = null;
+        if (!onMonster) {
+          ring = new THREE.Mesh(this.ringGeo, this.ringMat); ring.rotation.x = -Math.PI / 2;
+          ring.position.set(s[0], s[1] + 0.06, s[2]); this.scene.add(ring);
+        }
+        const base = onMonster ? null : new THREE.Vector3(s[0], s[1] + 1.6, s[2]);
+        if (base) g.position.copy(base);
+        this.scene.add(g);
+        this.boxes.push({ g, m, ring, base, spot: s, active: true, timer: 0, ph: Math.random() * 6, pop: 1 });
+      }
+    }
+    bananaList.forEach((p, i) => this.addBanana(p[0], p[1], p[2], { id: 'fix' + i, life: Infinity }));
+  }
+
+  clear() {
+    for (const b of this.boxes) { this.scene.remove(b.g); if (b.ring) this.scene.remove(b.ring); }
+    for (const b of this.bananas) this.scene.remove(b.g);
+    this.boxes = []; this.bananas = [];
+    this.gull.visible = false;
+  }
+
+  update(t, dt, monster) {
+    this.boxMat.emissive.setHSL((t * 0.15) % 1, 0.7, 0.55);
+    this.ringMat.opacity = 0.4 + 0.25 * Math.sin(t * 4);
+    for (const b of this.boxes) {
+      if (!b.active) {
+        b.timer -= dt;
+        if (b.timer <= 0) { b.active = true; b.g.visible = true; if (b.ring) b.ring.visible = true; b.pop = 0; }
+      }
+      if (b.spot.m !== undefined) {
+        if (monster) { monster.surfacePoint(b.spot.m, b.spot.q || 0, b.g.position); b.g.position.y += 1.9; }
+      } else b.g.position.y = b.base.y + Math.sin(t * 2.2 + b.ph) * 0.25;
+      b.m.rotation.set(t * 0.9 + b.ph, t * 1.3 + b.ph, 0);
+      if (b.pop < 1) { b.pop = Math.min(1, b.pop + dt * 3); b.g.scale.setScalar(b.pop); }
+    }
+    for (let i = this.bananas.length - 1; i >= 0; i--) {
+      const b = this.bananas[i];
+      if (b.grace > 0) b.grace -= dt;
+      if (b.life !== Infinity) {
+        b.life -= dt;
+        if (b.life <= 0) { this.scene.remove(b.g); this.bananas.splice(i, 1); }
+      }
+    }
+  }
+
+  // 아이템 상자에 닿으면 상자 위치를 돌려준다 (4초 뒤 다시 생김). 옆·위로 살짝 지나가도 먹힌다.
+  takeBox(pos, radius = 2.8) {
+    for (const b of this.boxes) {
+      if (!b.active) continue;
+      const p = b.g.position;
+      const dx = pos.x - p.x, dz = pos.z - p.z, dy = pos.y + 1.0 - p.y;
+      if (dx * dx + dz * dz < radius * radius && dy > -3.5 && dy < 3.5) {
+        b.active = false; b.g.visible = false; if (b.ring) b.ring.visible = false; b.timer = 4;
+        return p.clone();
+      }
+    }
+    return null;
+  }
+
+  addBanana(x, y, z, o = {}) {
+    const id = o.id || ('b' + (++this.seq) + Math.random().toString(36).slice(2, 6));
+    if (this.bananas.some((b) => b.id === id)) return id;
+    const g = this.bananaProto.clone(); g.position.set(x, y + 0.12, z); g.rotation.y = Math.random() * 6; this.scene.add(g);
+    this.bananas.push({ id, g, pos: g.position, life: o.life === undefined ? 30 : o.life, owner: o.owner || null, grace: o.grace || 0 });
+    return id;
+  }
+
+  removeBanana(id) {
+    const i = this.bananas.findIndex((b) => b.id === id);
+    if (i >= 0) { this.scene.remove(this.bananas[i].g); this.bananas.splice(i, 1); }
+  }
+
+  hitBanana(pos, radius = 1.4, who = null) {
+    for (const b of this.bananas) {
+      if (b.owner && b.owner === who && b.grace > 0) continue;
+      const dx = pos.x - b.pos.x, dz = pos.z - b.pos.z;
+      if (Math.abs(pos.y - b.pos.y) < 1.6 && dx * dx + dz * dz < radius * radius) return b;
+    }
+    return null;
+  }
+
+  updateGull(on, pos, yaw, t, scale = 1) {
+    this.gull.visible = on;
+    if (!on) return;
+    this.gull.position.set(pos.x, pos.y + 3.4 * scale, pos.z);
+    this.gull.rotation.y = yaw;
+    this.gull.scale.setScalar(1.2 * scale);
+    for (const w of this.gull.userData.wings) w.pivot.rotation.z = w.s * Math.sin(t * 14) * 0.6;
+  }
+}
