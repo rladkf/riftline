@@ -9,8 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=3">
-<link rel="stylesheet" href="css/v2.css?v=3">
+<link rel="stylesheet" href="css/style.css?v=4">
+<link rel="stylesheet" href="css/v2.css?v=4">
 <script type="importmap">
 {
   "imports": {
@@ -106,7 +106,6 @@
     </div>
   </div>
 
-  <!-- 스테이지 선택 -->
   <div class="panel stagepanel" id="stagePanel">
     <div class="sp-head"><h3>🗺 스테이지 도전</h3><span id="stageTotal"></span><button class="btn ghost" data-close>닫기 ✕</button></div>
     <div class="sp-body">
@@ -121,7 +120,6 @@
     </div>
   </div>
 
-  <!-- 랭킹 -->
   <div class="panel center-pop" id="rankPanel">
     <div class="pop-head"><h3>🏆 랭킹</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
     <div class="tabs">
@@ -135,7 +133,6 @@
     <p id="badgeLine" class="tiny"></p>
   </div>
 
-  <!-- 캐릭터 -->
   <div class="panel center-pop" id="charPanel">
     <div class="pop-head"><h3>🧸 캐릭터 고르기</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
     <div class="char-body">
@@ -152,15 +149,12 @@
     </div>
   </div>
 
-  <!-- 온라인 -->
   <div class="panel center-pop" id="onlinePanel">
     <div class="pop-head"><h3>🌐 온라인 대전</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
     <div id="onlineOff" class="tiny"></div>
     <div id="onlineLobby">
       <p>친구들과 <b class="kw">같은 방 번호</b>로 들어오면 같은 맵에서 함께 달려요. 서로 부딪히면 밀려나요!</p>
-      <div class="row">
-        <button class="btn primary" id="btnCreateRoom">➕ 새 방 만들기 (지금 고른 맵)</button>
-      </div>
+      <div class="row"><button class="btn primary" id="btnCreateRoom">➕ 새 방 만들기 (지금 고른 맵)</button></div>
       <div class="row join-row">
         <input id="joinCode" type="text" inputmode="numeric" maxlength="4" placeholder="0000">
         <button class="btn" id="btnJoinRoom">🚪 방 번호로 들어가기</button>
@@ -179,7 +173,6 @@
     <p class="msg" id="roomMsg"></p>
   </div>
 
-  <!-- 조작법 -->
   <div class="panel side" id="helpPanel">
     <div class="pop-head"><h3>🎮 조작법 · 규칙</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
     <ul class="keys">
@@ -187,7 +180,7 @@
       <li><kbd>A</kbd>/<kbd>D</kbd> 또는 <kbd>←</kbd>/<kbd>→</kbd> 방향 전환 (멈춰서도 제자리 회전)</li>
       <li><kbd>Space</kbd> 점프 (토토는 공중에서 한 번 더!)</li>
       <li><kbd>Q</kbd>를 누른 채 방향키 <b>드리프트</b> → 게이지가 차면 🔥니트로 1개 · <kbd>F</kbd> 니트로 쓰기</li>
-      <li><kbd>C</kbd> 아이템 쓰기 (❓상자를 먹으면 생겨요)</li>
+      <li>❓ <b>무지개 물음표 상자 = 아이템 상자</b>! 지나가면 아이템이 생기고 <kbd>C</kbd>로 써요 (2개까지 보관)</li>
       <li><kbd>E</kbd> 또는 <kbd>클릭</kbd> 와이어 — <b>톡</b> 누르면 자동 착지, <b>꾹</b> 누르면 직접 스윙(<kbd>A</kbd>/<kbd>D</kbd> 방향, <kbd>W</kbd> 흔들기), 떼면 발사!</li>
       <li><b>마우스 드래그</b>(오른쪽 버튼, 또는 고리가 없을 때 왼쪽) 시점 360° 회전 · <b>휠</b> 확대/축소</li>
       <li><kbd>Enter</kbd> 일시정지 · <kbd>Esc</kbd> 끝내기 · <kbd>R</kbd> 체크포인트로 복귀 · <kbd>M</kbd> 소리 · <kbd>1</kbd>~<kbd>4</kbd> 중국어 퀴즈 답</li>
@@ -227,34 +220,42 @@
   </div>
 </section>
 
-<!-- HUD -->
+<!-- HUD: 구역별로 쌓여서 겹치지 않음 -->
 <section id="hud">
-  <div id="timerBox"><div class="lbl" id="stageLbl"></div><div class="lbl" id="timerLbl">남은 시간</div><div id="timer">4:00.00</div><div id="elapsed">기록 0:00.00</div></div>
-  <div id="hudBtns">
-    <button class="hbtn" id="hbPause" title="일시정지 (Enter)">⏸</button>
-    <button class="hbtn" id="hbRestart" title="처음부터 다시 시작">↻</button>
-    <button class="hbtn" id="hbExit" title="나가기 (Esc)">🏠</button>
+  <div id="hudTL" class="hud-col">
+    <div id="timerBox" class="hcard"><div class="lbl" id="stageLbl"></div><div class="lbl" id="timerLbl">남은 시간</div><div id="timer">4:00.00</div><div id="elapsed">기록 0:00.00</div></div>
+    <div id="hudBtns">
+      <button class="hbtn" id="hbPause" title="일시정지 (Enter)">⏸</button>
+      <button class="hbtn" id="hbRestart" title="처음부터 다시 시작">↻</button>
+      <button class="hbtn" id="hbExit" title="나가기 (Esc)">🏠</button>
+    </div>
+    <div id="stageInfo" class="hcard"></div>
+    <div id="express" class="hcard">💧 보송보송 도전 중</div>
+    <div id="lapBox" class="hcard"></div>
   </div>
-  <div id="cpBar"></div>
-  <canvas id="compass" width="400" height="52"></canvas>
-  <canvas id="minimap" width="200" height="260"></canvas>
-  <div id="rankBox"></div>
-  <div id="chaserBox"></div>
-  <div id="speedBox"><div id="speed">0</div><div class="lbl">km/h</div><div id="boostBar"><i></i></div></div>
-  <div id="nitroBox"><div class="lbl">니트로 <kbd>F</kbd></div><div id="nitroIcons"></div><div id="gaugeBar"><i></i></div><div class="lbl small">드리프트 <kbd>Q</kbd>로 충전</div></div>
-  <div id="itemBox"><div class="slot" id="itemSlot1"></div><div class="slot" id="itemSlot2"></div><div class="lbl">아이템 <kbd>C</kbd></div></div>
-  <div id="lapBox"></div>
-  <div id="express">💧 보송보송 도전 중</div>
-  <div id="stageInfo"></div>
-  <div id="warn"></div>
+  <div id="hudTC" class="hud-col">
+    <div id="cpBar"></div>
+    <canvas id="compass" width="400" height="52"></canvas>
+    <div id="chaserBox"></div>
+    <div id="warn"></div>
+    <div id="toast"></div>
+  </div>
+  <div id="hudTR" class="hud-col">
+    <canvas id="minimap" width="200" height="260"></canvas>
+    <div id="rankBox" class="hcard"></div>
+  </div>
+  <div id="hudBL">
+    <div id="speedBox" class="hcard"><div id="speed">0</div><div class="lbl">km/h</div><div id="boostBar"><i></i></div></div>
+    <div id="nitroBox" class="hcard"><div class="hc-title">🔥 니트로 <kbd>F</kbd></div><div id="nitroIcons"></div><div id="gaugeBar"><i></i></div><div class="lbl small">드리프트 <kbd>Q</kbd>로 충전</div></div>
+    <div id="itemBox" class="hcard"><div class="hc-title">🎁 아이템 <kbd>C</kbd></div><div class="item-row"><div class="slot" id="itemSlot1"></div><div class="slot small" id="itemSlot2"></div></div><div id="itemName"></div></div>
+  </div>
+  <div id="itemPop"><div class="ip-icon"></div><div class="ip-name"></div><div class="ip-desc"></div><div class="ip-key"></div></div>
   <div id="hint"></div>
   <div id="crosshair"></div>
   <div id="lock"><span>E / 클릭</span></div>
   <div id="center"></div>
-  <div id="toast"></div>
 </section>
 
-<!-- 차이나타운 중국어 퀴즈 -->
 <div id="quiz">
   <div class="qz-head">
     <span class="qz-face" id="quizFace">👨‍🍳</span>
@@ -269,7 +270,6 @@
 
 <div id="rotateHint">📱 휴대폰을 가로로 돌리면 더 넓게 보여요!</div>
 
-<!-- 일시정지 / 끝내기 -->
 <section id="pause" class="screen dim">
   <div class="panel narrow center">
     <h2 id="pauseTitle">일시정지</h2>
@@ -282,7 +282,6 @@
   </div>
 </section>
 
-<!-- 결과 -->
 <section id="result" class="screen dim">
   <div class="panel center">
     <h2 id="resTitle">완주!</h2>
@@ -303,18 +302,20 @@
   <div class="panel narrow center">
     <h2>앗, 게임을 불러오지 못했어요</h2>
     <p id="errorText"></p>
-    <p class="tiny">인터넷 연결(3D 엔진 Three.js를 CDN에서 불러옵니다)을 확인하고, 내 컴퓨터에서는 <b>게임실행.bat</b>으로 실행해 주세요.</p>
+    <p class="tiny">위 문구(파일 이름과 줄 번호)를 캡처해서 알려 주세요. 인터넷 연결도 확인해 주세요.</p>
   </div>
 </section>
 
-<script type="module" src="js/main.js?v=3"></script>
+<script type="module" src="js/main.js?v=4"></script>
 <script>
+  // 시작 전에 생긴 오류는 어느 파일 몇 번째 줄인지 함께 보여 준다
   window.addEventListener('error', function (e) {
     if (window.__riftlineBooted) return;
     if (e.target && e.target !== window && e.target.tagName && e.target.tagName !== 'SCRIPT') return;
     var el = document.getElementById('error'); var t = document.getElementById('errorText');
+    var where = e.filename ? ' — ' + String(e.filename).split('/').pop().split('?')[0] + ' 파일 ' + (e.lineno || '?') + '번째 줄' : '';
     if (location.protocol === 'file:') t.textContent = '파일을 직접 열면 3D 모델을 불러올 수 없어요. 폴더의 게임실행.bat을 실행해 주세요.';
-    else t.textContent = String(e.message || e.type || '알 수 없는 오류');
+    else t.textContent = String(e.message || e.type || '알 수 없는 오류') + where;
     document.getElementById('loading').classList.remove('show'); el.classList.add('show');
   }, true);
   if (location.protocol === 'file:') {
