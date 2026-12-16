@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { STEP_UP } from './physics.js';
 import { WATER_Y, BOOSTS, DECK_Y, CATAPULT_TARGET } from './course.js';
 import { buildRider, poseRider, statsOf, getChar } from './characters.js';
+import { onSpeedChange } from './speed.js';
 
 export { buildRider, poseRider };
 
@@ -11,6 +12,15 @@ export const PHYS = {
   TURN: 2.6, AIR_TURN: 2.0, AIR_ACC: 5, RADIUS: 0.55, HEIGHT: 1.8, FLING: 9.5,
   WIRE_RANGE: 90, CHEST: 1.2, REVERSE: 12,
 };
+// 🏎 속도 단계에 따라 최고 속도·가속을 맞춘다 (점프 높이는 그대로라 코스는 똑같이 넘을 수 있음)
+const BASE = { MAX: 27, BOOST_MAX: 41, ACC: 21, AIR_ACC: 5, REVERSE: 12 };
+onSpeedChange((f) => {
+  PHYS.MAX = BASE.MAX * f;
+  PHYS.BOOST_MAX = BASE.BOOST_MAX * f;
+  PHYS.ACC = BASE.ACC * (0.55 + 0.45 * f);
+  PHYS.AIR_ACC = BASE.AIR_ACC * f;
+  PHYS.REVERSE = BASE.REVERSE * f;
+});
 const TIMERS = ['invuln', 'seaSkipCd', 'giant', 'magnet', 'slipT', 'freeze', 'rocket', 'bumpCd', 'gullT', 'rescueT'];
 
 export class Player {
@@ -81,7 +91,6 @@ export class Player {
     return true;
   }
 
-  // 링 → 착지점 방향을 바라보고 있는지
   towardExit(w) {
     const ex = w.ring.exit, ring = w.ring.pos; if (!ex) return false;
     const hx = ex.x - ring.x, hz = ex.z - ring.z, hl = Math.hypot(hx, hz);
@@ -89,7 +98,6 @@ export class Player {
     return (-Math.sin(this.yaw) * hx - Math.cos(this.yaw) * hz) / hl > -0.1;
   }
 
-  // 키를 뗄 때: 톡 = 자동, 꾹 누르다 떼기 = 바라보는 방향으로 발사
   detach() {
     if (!this.wire) return;
     const w = this.wire;
@@ -104,18 +112,18 @@ export class Player {
     return !!ex && Math.hypot(ex.x - ring.x, ex.z - ring.z) < 4 && this.pos.y < ex.y - 0.5;
   }
 
-  // 앞쪽 착지점으로 날아가기 (속도를 기억했다가 착지할 때 돌려준다)
+  carryMin() { return 18 * PHYS.MAX / BASE.MAX; }
+
   launch() {
     const w = this.wire; if (!w) return;
     this.wire = null; this.wireMesh.visible = false; this.lastRelease = this.time;
     const ex = w.ring.exit;
-    this.carry = Math.max(w.entry || 0, 18);
+    this.carry = Math.max(w.entry || 0, this.carryMin());
     if (ex) { this.flyTo(ex.x, ex.y, ex.z); this.landBoostPending = this.landCap === Infinity; }
     else this.launchFree();
     this.emit('release');
   }
 
-  // 19. 뒤돌아서 매달렸을 때: 링 반대편(시작 지점 쪽) 땅으로 날아간다
   launchReverse() {
     const w = this.wire; if (!w) return;
     const ring = w.ring.pos, ex = w.ring.exit;
@@ -124,19 +132,19 @@ export class Player {
     const g = this.env ? this.env.colliders.groundAt(tx, tz, ring.y - 2) : { y: -Infinity };
     if (g.y > WATER_Y + 0.5) {
       this.wire = null; this.wireMesh.visible = false; this.lastRelease = this.time;
-      this.carry = Math.max(w.entry || 0, 16);
+      this.carry = Math.max(w.entry || 0, this.carryMin() * 0.9);
       this.flyTo(tx, g.y, tz); this.landBoostPending = this.landCap === Infinity;
       this.emit('release');
     } else this.launchFree();
   }
 
-  // 자유 발사: 진자 속도 그대로 + 바라보는 방향으로 살짝 밀어 준다
   launchFree() {
     if (!this.wire) return;
     this.wire = null; this.wireMesh.visible = false; this.lastRelease = this.time;
     const f = this.forward(this._v);
     const along = this.vel.x * f.x + this.vel.z * f.z;
-    if (along < 14) { this.vel.x += f.x * (14 - along); this.vel.z += f.z * (14 - along); }
+    const push = 14 * PHYS.MAX / BASE.MAX;
+    if (along < push) { this.vel.x += f.x * (push - along); this.vel.z += f.z * (push - along); }
     this.vel.y = Math.max(this.vel.y, 0) + 5;
     this.emit('release');
   }
@@ -155,7 +163,6 @@ export class Player {
     this.landCap = ty > DECK_Y + 1 ? 8 : Infinity;
   }
 
-  // 자동 스윙 (톡 눌렀을 때)
   wireAuto(dt) {
     const w = this.wire; w.t += dt;
     if (!w.auto) return;
@@ -186,7 +193,7 @@ export class Player {
 
   // ---------- 아이템 효과 ----------
   superJump() { if (this.wire) this.cancelWire(); this.vel.y = 26; this.grounded = false; this.assist = 0; this.landCap = Infinity; this.emit('superJump'); }
-  dash() { const f = this.forward(this._v); this.vel.x += f.x * 18; this.vel.z += f.z * 18; this.vel.y = Math.max(this.vel.y, 3); this.boost = Math.max(this.boost, 0.6); this.emit('dash'); }
+  dash() { const f = this.forward(this._v); const p = 18 * PHYS.MAX / BASE.MAX; this.vel.x += f.x * p; this.vel.z += f.z * p; this.vel.y = Math.max(this.vel.y, 3); this.boost = Math.max(this.boost, 0.6); this.emit('dash'); }
   rocketOn(t = 2.6) { this.rocket = t; this.boost = Math.max(this.boost, t); this.emit('rocket'); }
   gullRide(x, y, z) { if (this.wire) this.cancelWire(); this.drifting = false; this.flyTo(x, y, z, 2.2); this.gullT = this.assist; this.landCap = 12; this.emit('gull'); }
   giantOn(t = 7) { this.giant = t; this.emit('giant'); }
@@ -200,7 +207,6 @@ export class Player {
     this.emit('slip'); return true;
   }
   freezeFor(t) { if (this.state !== 'ride') return; this.freeze = Math.max(this.freeze, t); if (this.drifting) this.endDrift(false); this.emit('freeze'); }
-  // 14. 다른 선수와 부딪힘 (dx, dz: 상대 → 나 방향)
   bumpFrom(dx, dz, otherWeight, otherSpeed) {
     if (this.bumpCd > 0 || this.state !== 'ride' || this.assist > 0) return false;
     const d = Math.hypot(dx, dz) || 0.01; const nx = dx / d, nz = dz / d;
@@ -247,7 +253,6 @@ export class Player {
     if (this.rocket > 0) this.boost = Math.max(this.boost, 0.1);
     if (this.wire) this.wireAuto(dt);
 
-    // 괴수 위: 표면과 함께 움직임 / 튕겨 나감
     let mq = null;
     if (this.grounded && this.ground.monster) {
       mq = env.monster.topAt(this.pos.x, this.pos.z, this.pos.y + STEP_UP);
@@ -264,7 +269,6 @@ export class Player {
     const f = this.forward(this._v);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     if (this.wire) {
-      // 10. 진자 스윙: 중력 + 줄 제약 (아래 적분 단계). 줄이 길수록 천천히 흔들린다
       const w = this.wire, ring = w.ring.pos;
       this.vel.y -= P.G * dt;
       this.yaw += turn * 2.2 * dt;
@@ -293,13 +297,18 @@ export class Player {
       const big = this.giant > 0;
       const maxS = (this.rocket > 0 ? P.BOOST_MAX * 1.15 : this.boost > 0 ? P.BOOST_MAX : P.MAX) * S.speedMul * (big ? 0.95 : 1);
       const sp = Math.abs(fwd);
-      // 9. 드리프트 (Q + 방향키)
       if (input.drift && !frozen && this.slipT <= 0 && fwd > 8 && (turn !== 0 || this.drifting)) {
         if (!this.drifting) { this.drifting = true; this.driftDir = Math.sign(turn) || 1; this.driftT = 0; this.emit('driftStart'); }
       } else if (this.drifting) this.endDrift(true);
-      if (thr) { if (fwd < maxS) fwd = Math.min(maxS, fwd + P.ACC * S.accMul * thr * dt * (fwd < 8 ? 1.4 : 1) * (this.boost > 0 ? 1.6 : 1)); }
-      else if (brk) { if (fwd > 0.5) fwd = Math.max(0, fwd - P.BRAKE * dt); else fwd = Math.max(-P.REVERSE, fwd - P.ACC * 0.7 * dt); }
-      else fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), P.COAST * dt);
+      if (thr) {
+        // 출발은 시원하게, 최고 속도 가까이에서는 부드럽게 붙는 가속
+        const near = Math.max(0, fwd) / Math.max(1, maxS);
+        const ease = 1 - 0.55 * near * near;
+        if (fwd < maxS) fwd = Math.min(maxS, fwd + P.ACC * S.accMul * thr * dt * (fwd < 8 ? 1.4 : 1) * ease * (this.boost > 0 ? 1.8 : 1));
+      } else if (brk) {
+        if (fwd > 0.5) fwd = Math.max(0, fwd - P.BRAKE * dt);
+        else fwd = Math.max(-P.REVERSE, fwd - P.ACC * 0.7 * dt);
+      } else fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), P.COAST * dt);
       if (this.boost > 0 && fwd > 0 && fwd < maxS) fwd = Math.min(maxS, fwd + P.ACC * 1.2 * dt);
       if (fwd > maxS) fwd -= (fwd - maxS) * 1.5 * dt;
       if (this.slipT > 0) fwd *= Math.exp(-dt * 1.6);
@@ -312,9 +321,9 @@ export class Player {
         this.yaw += dyaw;
         lat += fwd * dyaw * 0.45;
         fwd *= Math.exp(-dt * 0.12);
-        this.gauge += dt * 0.32 * S.driftCharge * Math.min(1, sp / 18);
+        this.gauge += dt * 0.32 * S.driftCharge * Math.min(1, sp / (18 * P.MAX / BASE.MAX));
         if (this.gauge >= 1) { if (this.nitro < S.nitroMax) { this.nitro++; this.gauge = 0; this.emit('nitroGet'); } else this.gauge = 1; }
-      } else this.yaw += turn * rate * dt; // 멈춰 있어도 제자리 회전
+      } else this.yaw += turn * rate * dt;
       lat *= Math.exp(-grip * dt);
       const f2 = this.forward(this._v); const rx2 = Math.cos(this.yaw), rz2 = -Math.sin(this.yaw);
       this.vel.x = f2.x * fwd + rx2 * lat; this.vel.z = f2.z * fwd + rz2 * lat;
@@ -348,7 +357,6 @@ export class Player {
       this.airTime += dt;
     }
 
-    // 점프 (꼬리 캐터펄트 · 2단 점프 포함)
     if (this.jumpBuf > 0 && !this.wire && !frozen) {
       if (this.grounded || this.coyote > 0) {
         this.jumpBuf = 0; this.coyote = 0; this.dj = false;
@@ -371,7 +379,6 @@ export class Player {
       }
     }
 
-    // 적분 + 충돌
     const prevY = this.pos.y;
     const wasGrounded = this.grounded;
     this.pos.addScaledVector(this.vel, dt);
@@ -406,7 +413,6 @@ export class Player {
             const h = Math.hypot(this.vel.x, this.vel.z);
             if (h > this.landCap) { this.vel.x *= this.landCap / h; this.vel.z *= this.landCap / h; }
           } else if (this.landBoostPending) {
-            // 3. 링에서 내려오면 속도를 유지 + 착지 부스터
             const fx2 = -Math.sin(this.yaw), fz2 = -Math.cos(this.yaw);
             const h = Math.hypot(this.vel.x, this.vel.z);
             const target = Math.min(P.MAX * 1.1 * S.speedMul, Math.max(h, this.carry * 0.95));
@@ -424,7 +430,6 @@ export class Player {
     }
     if (this.grounded && g.col && !g.monster) this.lastSafe.copy(this.pos);
 
-    // 바다 (방울 보호막 · 펭이 물수제비)
     const sea = WATER_Y + (env.waveAt ? env.waveAt(this.pos.x, this.pos.z) : 0);
     const inSea = (this.pos.y < sea + 0.25 && !(this.grounded && g.y > WATER_Y + 0.3)) || this.pos.y < -30;
     if (inSea && this.rescueT <= 0) {
