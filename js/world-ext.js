@@ -1,9 +1,9 @@
 // v2 월드 확장: 가벼운 바다, 착지할 수 있는 배, 등불 조각, 바리케이드, 루트 관문 표시
 // 기존 world.js는 그대로 두고, 만들어진 월드에 기능을 덧붙인다.
 import * as THREE from 'three';
-import { makeTextSprite, SEA } from './world.js';
-import { BOATS, BOAT_TYPES } from './extras.js';
-import { DECK_Y } from './course.js';
+import { makeTextSprite, SEA } from './world.js?v=5';
+import { BOATS, BOAT_TYPES } from './extras.js?v=5';
+import { DECK_Y } from './course.js?v=5';
 
 const FONT = 'bold 64px "Jua", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
 const CABINS = { fish: { from: 0.05, to: 0.35, h: 2.3, w: 0.6 }, ferry: { from: 0.05, to: 0.45, h: 2.8, w: 0.8 } };
@@ -19,6 +19,57 @@ class WorldExt {
     this.buildBoats();
     this.replaceFinishSign();
     this.buildGateMarker();
+    this.gates = []; this.gateSig = '';
+    this.buildFountain();
+  }
+
+  // ---------- 광장 분수대 (서쪽 해안길 관문 자리) ----------
+  buildFountain() {
+    const g = new THREE.Group(); g.position.set(20, DECK_Y, -440);
+    const stone = this.w.mats.stone;
+    const basin = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.45, 8, 28), stone); basin.rotation.x = Math.PI / 2; basin.position.y = 0.45; g.add(basin);
+    const water = new THREE.Mesh(new THREE.CircleGeometry(3.1, 28), new THREE.MeshStandardMaterial({ color: 0x5fd6e8, emissive: 0x1a6a80, roughness: 0.15, transparent: true, opacity: 0.85 }));
+    water.rotation.x = -Math.PI / 2; water.position.y = 0.55; g.add(water);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 2.2, 10), stone); col.position.y = 1.1; g.add(col);
+    const jetMat = new THREE.MeshBasicMaterial({ color: 0xbff6ff, transparent: true, opacity: 0.55, depthWrite: false });
+    const jet = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.6, 12, 1, true), jetMat); jet.position.y = 3.3; jet.rotation.x = Math.PI; g.add(jet);
+    this.fountainJet = jet;
+    this.scene.add(g);
+  }
+
+  // ---------- 🛣 코스 관문 (둥근 고리 문 · 번호 표시) ----------
+  // cps: 이번 경주의 관문 목록 · next: 다음에 지나야 할 관문 번호
+  setGates(cps, next) {
+    const list = (cps || []).filter((c) => c.kind === 'zone');
+    const sig = list.map((c) => c.id).join(',') + '|' + next;
+    if (sig === this.gateSig) return;
+    this.gateSig = sig;
+    for (const g of this.gates) { this.scene.remove(g.group); if (g.label) g.label.material.map.dispose(); }
+    this.gates = [];
+    if (!this.gateGeo) {
+      this.gateGeo = new THREE.TorusGeometry(1, 0.07, 8, 48);
+      this.gateMats = {
+        next: new THREE.MeshStandardMaterial({ color: 0x7dffb0, emissive: 0x30ff90, emissiveIntensity: 1.6, transparent: true, opacity: 0.9 }),
+        later: new THREE.MeshStandardMaterial({ color: 0xbfd8ff, emissive: 0x4060a0, emissiveIntensity: 0.6, transparent: true, opacity: 0.45 }),
+        done: new THREE.MeshStandardMaterial({ color: 0x9a9a9a, emissive: 0x222222, transparent: true, opacity: 0.35 }),
+      };
+    }
+    const NUM = '①②③④⑤⑥⑦⑧⑨⑩';
+    for (const c of list) {
+      const i = cps.indexOf(c);
+      const st = i < next ? 'done' : i === next ? 'next' : 'later';
+      const r = c.r * 0.7;
+      const group = new THREE.Group();
+      group.position.set(c.center[0], c.center[1] + r * 0.75, c.center[2]);
+      group.rotation.y = c.face || 0;
+      const ring = new THREE.Mesh(this.gateGeo, this.gateMats[st]); ring.scale.setScalar(r); group.add(ring);
+      const text = (st === 'done' ? '✔ ' : (NUM[i] || (i + 1) + '.') + ' ') + c.name;
+      const bg = st === 'next' ? 'rgba(10,90,50,0.85)' : st === 'done' ? 'rgba(60,60,60,0.6)' : 'rgba(20,30,70,0.6)';
+      const label = makeTextSprite(text, { scale: st === 'next' ? 2.6 : 1.9, bg, color: '#e8fff0', font: FONT });
+      label.position.y = r + 2.4; group.add(label);
+      this.scene.add(group);
+      this.gates.push({ group, ring, label, st });
+    }
   }
 
   // 8. 렉 줄이기: 바다 그물망을 400×400 → 200×200으로
@@ -235,6 +286,9 @@ class WorldExt {
       b.g.rotation.x = Math.sin(t * 0.6 + b.ph * 2) * 0.02 * a;
     }
     if (this.gateGroup.visible) this.gateMat.emissiveIntensity = 1.3 + 0.5 * Math.sin(t * 4);
+    if (this.gateMats) this.gateMats.next.emissiveIntensity = 1.3 + 0.6 * Math.sin(t * 4);
+    for (const g of this.gates) if (g.st === 'next') g.ring.rotation.z = Math.sin(t * 1.5) * 0.15;
+    if (this.fountainJet) { const k = 1 + 0.12 * Math.sin(t * 7); this.fountainJet.scale.set(k, 1 + 0.2 * Math.sin(t * 5), k); }
     if (this.flash > 0 && this.w.lhBeam) {
       this.flash -= dt;
       this.w.lhBeam.material.opacity = this.flash > 0 ? 0.25 + 0.45 * Math.min(1, this.flash) : this.lhBase;

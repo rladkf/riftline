@@ -1,6 +1,6 @@
 // 24. 먹구름 유령 — 나타났다 사라졌다 하는 '물결'처럼 쫓아온다 (잠깐 쫓고 → 쉬고 → 다시)
 import * as THREE from 'three';
-import { speedFactor } from './speed.js';
+import { speedFactor } from './speed.js?v=5';
 
 export class Chaser {
   constructor(scene) {

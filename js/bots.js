@@ -1,9 +1,9 @@
 // 컴퓨터 라이벌 — 코스 경로를 따라 달리며 실수하면 바다에 빠진다. 밀치기·바나나에 반응한다
 import * as THREE from 'three';
-import { BOT_ROUTES, START, WATER_Y } from './course.js';
-import { buildRider, poseRider, statsOf } from './characters.js';
-import { makeTextSprite } from './world.js';
-import { speedFactor } from './speed.js';
+import { BOT_ROUTES, START, WATER_Y } from './course.js?v=5';
+import { buildRider, poseRider, statsOf } from './characters.js?v=5';
+import { makeTextSprite } from './world.js?v=5';
+import { speedFactor } from './speed.js?v=5';
 
 export const BOT_PROFILES = [
   { name: '모모', char: 'nyang' },
@@ -26,7 +26,8 @@ function buildPath(nodes) {
 }
 
 export class Bot {
-  constructor(scene, profile, idx, difficulty, speedMul = 1, routeName = null) {
+  // cpIds: 이번 경주 관문 id 목록 (경로의 cp 표시를 관문 번호로 바꾼다)
+  constructor(scene, profile, idx, difficulty, speedMul = 1, routeName = null, cpIds = null) {
     this.name = profile.name; this.idx = idx; this.char = profile.char;
     this.rider = buildRider(profile.char); scene.add(this.rider);
     const tag = makeTextSprite(profile.name, { scale: 0.034, bg: 'rgba(0,0,0,0.55)' });
@@ -35,14 +36,20 @@ export class Bot {
     this.weight = statsOf(profile.char).weight;
     this.base = d.speed * speedMul * speedFactor() * (0.93 + Math.random() * 0.14);
     this.failRate = d.fail;
-    this.routeName = routeName || (Math.random() < 0.5 ? 'short' : 'wide');
+    this.routeName = routeName && BOT_ROUTES[routeName] ? routeName : (Math.random() < 0.5 ? 'short' : 'wide');
     this.path = buildPath(BOT_ROUTES[this.routeName]);
+    const ids = cpIds || ['scale', 'sign', 'bell'];
+    for (const n of this.path.pts) {
+      if (n.cp === undefined) continue;
+      const k = ids.indexOf(n.cp);
+      n.cpId = n.cp; n.cpIdx = k;
+    }
     this.baseLane = (idx - 2) * 1.1;
     this.reset();
   }
 
   reset() {
-    this.s = 0; this.state = 'ready'; this.cp = -1; this.cpS = 0; this.finishTime = null; this.timer = 0;
+    this.s = 0; this.state = 'ready'; this.cp = -1; this.cpS = 0; this.cpId = null; this.finishTime = null; this.timer = 0;
     this.lane = this.baseLane; this.slipT = 0; this.spin = 0; this.bumpCd = 0;
     this.pos = new THREE.Vector3(START.x + this.baseLane, START.y, START.z + 1.5 + (this.idx % 2) * 2);
     this.yaw = 0; this.lean = 0; this.time = 0; this.failPlanned = -1; this.vel = new THREE.Vector3();
@@ -103,7 +110,7 @@ export class Bot {
     this.time += dt;
     if (this.bumpCd > 0) this.bumpCd -= dt;
     if (this.slipT > 0) { this.slipT -= dt; this.spin += dt * 14; } else this.spin *= Math.exp(-dt * 10);
-    if (this.state === 'ready' || this.state === 'finished') { this.pose(dt, false, 0); return; }
+    if (this.state === 'ready' || this.state === 'finished') { this.pose(dt, false, 0, this.emote || null); return; }
     if (this.state === 'falling') {
       this.vel.y -= 32 * dt; this.pos.addScaledVector(this.vel, dt);
       const g = env.colliders.groundAt(this.pos.x, this.pos.z, this.pos.y + 1.5);
@@ -114,7 +121,7 @@ export class Bot {
     if (this.state === 'drowned') {
       this.timer -= dt; if (!this.crashed) this.pos.y = env.waveAt(this.pos.x, this.pos.z) - 0.6;
       if (this.timer <= 0) {
-        const onMonster = this.cp === 0;
+        const onMonster = this.cpId === 'scale';
         if (onMonster && env.monster.submerged) this.timer = 0.3;
         else { this.s = this.cp >= 0 ? this.cpS : 0; this.state = 'run'; this.speedNow = 4; this.failPlanned = -1; this.lane = this.baseLane; }
       }
@@ -133,7 +140,7 @@ export class Bot {
     this.s += this.speedNow * dt;
     for (let k = seg; k <= Math.min(this.path.pts.length - 1, this.segAt(this.s) + 1); k++) {
       const n = this.path.pts[k];
-      if (n.cp !== undefined && this.s >= n.s && this.cp < n.cp) { this.cp = n.cp; this.cpS = n.s; }
+      if (n.cpIdx !== undefined && n.cpIdx >= 0 && this.s >= n.s && this.cp < n.cpIdx) { this.cp = n.cpIdx; this.cpS = n.s; this.cpId = n.cpId; }
     }
     if (this.s >= this.path.total) {
       this.s = this.path.total; this.state = 'finished'; this.finishTime = raceTime;
@@ -164,10 +171,10 @@ export class Bot {
     this.pose(dt, info.air, this.speedNow);
   }
 
-  pose(dt, air, speed) {
+  pose(dt, air, speed, emote = null) {
     this.rider.position.copy(this.pos);
     this.rider.rotation.y = this.yaw + this.spin;
-    poseRider(this.rider, { time: this.time, lean: THREE.MathUtils.clamp(this.lean, -0.4, 0.4), pitch: air ? -0.1 : 0, crouch: Math.min(0.8, speed / 30), wire: air && speed > 0, air, speed, throttle: speed > 0 ? 1 : 0, boost: false });
+    poseRider(this.rider, { time: this.time, lean: THREE.MathUtils.clamp(this.lean, -0.4, 0.4), pitch: air ? -0.1 : 0, crouch: Math.min(0.8, speed / 30), wire: air && speed > 0, air, speed, throttle: speed > 0 ? 1 : 0, boost: false, emote });
   }
 
   progress() { return this.state === 'finished' ? 1e9 - this.finishTime : this.s; }

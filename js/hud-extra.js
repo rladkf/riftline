@@ -1,5 +1,5 @@
 // 화면 위 가운데 '아이템 바'(아이템 5칸 + 니트로 + 드리프트) · 아이템 도감 · 게임 중 조작법(❔ / H)
-import { ITEM_DEFS, MAX_ITEMS } from './items.js';
+import { ITEM_DEFS, MAX_ITEMS } from './items.js?v=5';
 
 export const CONTROLS_HTML = '<div class="ctl-grid">'
   + '<div><kbd>W</kbd><kbd>↑</kbd><span>앞으로</span></div>'
@@ -7,15 +7,15 @@ export const CONTROLS_HTML = '<div class="ctl-grid">'
   + '<div><kbd>A</kbd><kbd>D</kbd><span>방향 바꾸기 (←→도 돼요)</span></div>'
   + '<div><kbd>Space</kbd><span>점프 · <b>꾹</b> 누르면 더 높이!</span></div>'
   + '<div><kbd>Q</kbd>+방향<span>🌀 드리프트 → 🔥 니트로 충전</span></div>'
-  + '<div><kbd>F</kbd><span>🔥 니트로: 2초 슈퍼 가속</span></div>'
-  + '<div><kbd>C</kbd><span>🎁 고른 아이템 쓰기 (칸을 클릭해도 돼요)</span></div>'
-  + '<div><kbd>X</kbd><span>🎁 쓸 아이템 고르기 (최대 5개 보관)</span></div>'
+  + '<div><kbd>Tab</kbd><span>🔥 니트로: 2초 슈퍼 가속</span></div>'
+  + '<div><kbd>F</kbd><span>🎁 쓸 아이템 고르기 (최대 5개 보관)</span></div>'
+  + '<div><kbd>G</kbd><span>🎁 고른 아이템 쓰기 (칸을 클릭해도 돼요)</span></div>'
   + '<div><kbd>E</kbd>/클릭<span>🪢 와이어 · 50m 안의 고리만 (톡=자동, 꾹=스윙)</span></div>'
   + '<div>🖱 드래그<span>시점 360° 돌리기 · 휠 확대</span></div>'
   + '<div><kbd>Space</kbd> 연타<span>❄ 유령에게 잡혀 얼었을 때 얼음 깨기</span></div>'
   + '<div><kbd>R</kbd><span>체크포인트로 복귀</span></div>'
   + '<div><kbd>1</kbd>~<kbd>4</kbd><span>🏮 중국어 퀴즈 답 고르기</span></div>'
-  + '<div><kbd>Enter</kbd> <kbd>Esc</kbd><span>일시정지 · 끝내기</span></div>'
+  + '<div><kbd>Enter</kbd> <kbd>Esc</kbd><span>일시정지 · 끝내기 (온라인 대전은 못 멈춰요)</span></div>'
   + '<div><kbd>H</kbd> ❔<span>이 조작법 보기</span></div>'
   + '<div><kbd>M</kbd><span>소리 켜기/끄기</span></div>'
   + '</div>'
@@ -98,9 +98,9 @@ export function setupHudExtra(h) {
   bar.id = 'invBar'; bar.className = 'hcard';
   let slotsHtml = '';
   for (let i = 0; i < MAX_ITEMS; i++) slotsHtml += '<button class="inv-slot" tabindex="-1" data-i="' + i + '"></button>';
-  bar.innerHTML = '<div class="inv-sec"><div class="inv-title" id="invTitle">🎁 아이템 (최대 ' + MAX_ITEMS + '개) · <kbd>C</kbd> 쓰기 · <kbd>X</kbd> 고르기</div>'
+  bar.innerHTML = '<div class="inv-sec"><div class="inv-title" id="invTitle">🎁 아이템 (최대 ' + MAX_ITEMS + '개) · <kbd>F</kbd> 고르기 · <kbd>G</kbd> 쓰기</div>'
     + '<div class="inv-slots">' + slotsHtml + '</div><div id="invDesc"></div></div>'
-    + '<div class="inv-sec"><div class="inv-title">🔥 니트로 <kbd>F</kbd> (2초 가속)</div><div id="invNitro"></div>'
+    + '<div class="inv-sec"><div class="inv-title">🔥 니트로 <kbd>Tab</kbd> (2초 가속)</div><div id="invNitro"></div>'
     + '<div class="inv-gauge" id="invGauge"><i></i></div><div class="inv-sub" id="invSub">🌀 드리프트 <kbd>Q</kbd>로 충전</div></div>';
   const cp = document.getElementById('cpBar');
   if (tc) { if (cp && cp.parentNode === tc) cp.after(bar); else tc.prepend(bar); }
@@ -131,12 +131,9 @@ export function setupHudExtra(h) {
   document.body.appendChild(card);
   document.getElementById('helpCardClose').addEventListener('click', () => card.classList.remove('show'));
 
-  // 메뉴의 '조작법 · 규칙' 창에도 새 기능 + 아이템 도감
-  const keys = document.querySelector('#helpPanel ul.keys');
-  if (keys && !document.getElementById('newTip')) {
-    keys.insertAdjacentHTML('afterbegin', '<li id="newTip">⭐ <b>새 기능</b>: <kbd>Space</kbd> <b>꾹</b> = 높이 점프 · 아이템 <b>5개</b>까지 모으고 <kbd>X</kbd>로 골라 <kbd>C</kbd>로 사용 · 고리는 <b>50m 안</b>에서만 걸려요 · 유령에게 얼면 <kbd>Space</kbd> 연타 · 게임 중 <kbd>H</kbd>/❔로 조작법 보기</li>');
-    keys.insertAdjacentHTML('afterend', '<h3>🎁 아이템 도감</h3>' + ITEM_GUIDE_HTML);
-  }
+  // 메뉴의 '조작법 · 규칙' 창: 조작 키 표와 아이템 도감을 채운다
+  const hk = document.getElementById('helpKeys'); if (hk) hk.innerHTML = CONTROLS_HTML;
+  const hi = document.getElementById('helpItems'); if (hi) hi.innerHTML = ITEM_GUIDE_HTML;
 
   let lastSig = '';
   return {
@@ -156,7 +153,7 @@ export function setupHudExtra(h) {
       });
       const cur = s.items[s.sel];
       descEl.textContent = cur ? ITEM_DEFS[cur].icon + ' ' + ITEM_DEFS[cur].name + ': ' + ITEM_DEFS[cur].desc : '❓무지개 상자를 지나가면 아이템이 생겨요';
-      titleEl.innerHTML = s.touch ? '🎁 아이템 (칸을 터치해서 사용)' : '🎁 아이템 (최대 ' + MAX_ITEMS + '개) · <kbd>C</kbd> 쓰기 · <kbd>X</kbd> 고르기';
+      titleEl.innerHTML = s.touch ? '🎁 아이템 (칸을 터치해서 사용)' : '🎁 아이템 (최대 ' + MAX_ITEMS + '개) · <kbd>F</kbd> 고르기 · <kbd>G</kbd> 쓰기';
       nitroEl.innerHTML = '🔥'.repeat(s.nitro) + '<span class="off">' + '🔥'.repeat(Math.max(0, s.nitroMax - s.nitro)) + '</span>';
       gaugeEl.firstElementChild.style.width = Math.max(0, Math.min(1, s.gauge)) * 100 + '%';
       gaugeEl.classList.toggle('drift', !!s.drifting);

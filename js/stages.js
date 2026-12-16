@@ -1,7 +1,8 @@
 // 스테이지 1~60 — 6개 바다(챕터) × 10단계. 단계마다 루트·장애물·바나나·추격자·퀴즈가 달라진다
-import { DECK_Y } from './course.js';
-import { BARRICADE_POOL, BANANA_POOL } from './extras.js';
-import { speedFactor } from './speed.js';
+import { DECK_Y } from './course.js?v=5';
+import { BARRICADE_POOL, BANANA_POOL } from './extras.js?v=5';
+import { speedFactor } from './speed.js?v=5';
+import { getLayout, LAYOUT_IDS } from './layouts.js?v=5';
 
 export const STAGE_COUNT = 60;
 
@@ -58,25 +59,54 @@ export const CHAPTERS = [
 export const MAPS = CHAPTERS.map((c, i) => ({ id: c.id, name: c.name, icon: c.icon, idx: i }));
 export function chapterIndexById(id) { const i = CHAPTERS.findIndex((c) => c.id === id); return i < 0 ? 0 : i; }
 
+// L: 이 조각이 놓일 수 있는 코스 (없으면 모든 코스)
+const CL = ['classic'], ALL = null;
 export const SHARD_POOL = [
-  { id: 'pierEnd', name: '출발 부두 끝', tier: 1, pos: [0, DECK_Y + 1.6, -44], extra: 2 },
-  { id: 'plaza', name: '광장 한가운데', tier: 1, pos: [-6, DECK_Y + 1.6, -438], extra: 3 },
-  { id: 'npier', name: '북쪽 부두', tier: 1, pos: [30, DECK_Y + 1.6, -486], extra: 2 },
-  { id: 'breakRamp', name: '방파제 경사로', tier: 1, pos: [22, 14.6, -618], extra: 2 },
-  { id: 'market', name: '시장길', tier: 1, pos: [-24, DECK_Y + 1.6, -252], extra: 6 },
-  { id: 'alley', name: '시장 뒷골목', tier: 2, pos: [-50, DECK_Y + 1.6, -160], extra: 9 },
-  { id: 'plazaW', name: '광장 서쪽', tier: 2, pos: [-45, DECK_Y + 1.6, -428], extra: 7 },
-  { id: 'eastPier', name: '동쪽 부두 끝', tier: 2, pos: [56, DECK_Y + 1.6, -374], extra: 9 },
-  { id: 'islet', name: '등대섬 바위', tier: 2, pos: [-11, DECK_Y + 1.6, -694], extra: 8 },
-  { id: 'head', name: '두둥 머리 위', tier: 2, monster: 0.1, extra: 8 },
-  { id: 'ferry', name: '유람선 갑판', tier: 2, pos: [3, 4.8, -332], extra: 9 },
-  { id: 'crane', name: '크레인 꼭대기', tier: 3, pos: [50, 25.8, -349], extra: 12, needs: ['craneS'] },
-  { id: 'tail', name: '두둥 꼬리 끝', tier: 3, monster: 0.93, extra: 10 },
-  { id: 'airMarket', name: '시장 고리', tier: 3, ring: 'market1', extra: 7, needs: ['market1'] },
-  { id: 'airCrane', name: '크레인 고리', tier: 3, ring: 'craneN', extra: 10, needs: ['craneN'] },
-  { id: 'airGap', name: '부두 틈 고리', tier: 3, ring: 'gap1', extra: 3, needs: ['gap1'] },
-  { id: 'airBreak', name: '방파제 고리', tier: 3, ring: 'brk', extra: 4, needs: ['brk'] },
+  { id: 'pierEnd', name: '출발 부두 끝', tier: 1, pos: [0, DECK_Y + 1.6, -44], extra: 2, L: ['classic', 'west', 'zigzag'] },
+  { id: 'plaza', name: '광장 한가운데', tier: 1, pos: [-6, DECK_Y + 1.6, -438], extra: 3, L: ['classic', 'west', 'east', 'zigzag'] },
+  { id: 'npier', name: '북쪽 부두', tier: 1, pos: [30, DECK_Y + 1.6, -486], extra: 2, L: ['classic', 'east', 'grand'] },
+  { id: 'breakRamp', name: '방파제 경사로', tier: 1, pos: [22, 14.6, -618], extra: 2, L: ['classic', 'east', 'zigzag'] },
+  { id: 'market', name: '시장길', tier: 1, pos: [-24, DECK_Y + 1.6, -252], extra: 6, L: ['classic', 'west', 'zigzag'] },
+  { id: 'westWalk', name: '서쪽 산책로', tier: 1, pos: [-24, DECK_Y + 1.6, -46], extra: 2, L: ['west'] },
+  { id: 'eastIslet', name: '갈매기 바위섬', tier: 1, pos: [45, DECK_Y + 1.6, -96], extra: 2, L: ['east', 'grand'] },
+  { id: 'islet2', name: '작은 바위섬', tier: 1, pos: [50, DECK_Y + 1.6, -215], extra: 2, L: ['east', 'grand'] },
+  { id: 'nwDyke', name: '서쪽 방파제', tier: 1, pos: [-66, DECK_Y + 1.6, -562], extra: 2, L: ['west', 'zigzag'] },
+  { id: 'northDyke', name: '북쪽 둑길', tier: 1, pos: [-8, DECK_Y + 1.6, -598], extra: 2, L: ['zigzag', 'grand'] },
+  { id: 'bridge', name: '부교 위', tier: 1, pos: [-6, DECK_Y + 1.6, -368], extra: 2, L: ['zigzag'] },
+  { id: 'alley', name: '시장 뒷골목', tier: 2, pos: [-50, DECK_Y + 1.6, -160], extra: 9, L: ['classic', 'west', 'zigzag'] },
+  { id: 'plazaW', name: '광장 서쪽', tier: 2, pos: [-45, DECK_Y + 1.6, -428], extra: 7, L: ['classic', 'west', 'zigzag'] },
+  { id: 'eastPier', name: '동쪽 부두 끝', tier: 2, pos: [56, DECK_Y + 1.6, -374], extra: 9, L: ['classic', 'zigzag', 'grand', 'east'] },
+  { id: 'islet', name: '등대섬 바위', tier: 2, pos: [-11, DECK_Y + 1.6, -694], extra: 8, L: ALL },
+  { id: 'head', name: '두둥 머리 위', tier: 2, monster: 0.1, extra: 8, L: ['classic', 'zigzag'] },
+  { id: 'ferry', name: '유람선 갑판', tier: 2, pos: [3, 4.8, -332], extra: 9, L: CL },
+  { id: 'outer', name: '외항 바깥길', tier: 2, pos: [95, DECK_Y + 1.6, -250], extra: 4, L: ['east', 'grand'] },
+  { id: 'westPadS', name: '등대 서쪽 발판', tier: 2, pos: [-28, 23.6, -660], extra: 4, L: ['west', 'grand'] },
+  { id: 'paifang', name: '패루 아래', tier: 2, pos: [-47, DECK_Y + 1.6, -100], extra: 4, L: ['west'] },
+  { id: 'crane', name: '크레인 꼭대기', tier: 3, pos: [50, 25.8, -349], extra: 12, needs: ['craneS'], L: ['classic', 'east'] },
+  { id: 'tail', name: '두둥 꼬리 끝', tier: 3, monster: 0.93, extra: 10, L: ['classic', 'zigzag'] },
+  { id: 'airMarket', name: '시장 고리', tier: 3, ring: 'market1', extra: 7, needs: ['market1'], L: ['classic', 'west', 'zigzag'] },
+  { id: 'airCrane', name: '크레인 고리', tier: 3, ring: 'craneN', extra: 10, needs: ['craneN'], L: ['classic', 'east'] },
+  { id: 'airGap', name: '부두 틈 고리', tier: 3, ring: 'gap1', extra: 3, needs: ['gap1'], L: ['classic', 'east', 'grand'] },
+  { id: 'airBreak', name: '방파제 고리', tier: 3, ring: 'brk', extra: 4, needs: ['brk'], L: ['classic', 'east', 'zigzag'] },
+  { id: 'airEast', name: '징검다리 고리', tier: 3, ring: 'eastHop', extra: 3, needs: ['eastHop'], L: ['east', 'grand'] },
+  { id: 'airOuter', name: '바깥길 고리', tier: 3, ring: 'outerHop', extra: 3, needs: ['outerHop'], L: ['east', 'grand'] },
+  { id: 'airBridge', name: '부교 고리', tier: 3, ring: 'bridgeHop', extra: 3, needs: ['bridgeHop'], L: ['zigzag'] },
+  { id: 'airNw', name: '서쪽 방파제 고리', tier: 3, ring: 'nwHop', extra: 3, needs: ['nwHop'], L: ['west', 'zigzag'] },
 ];
+export function shardPoolFor(layout) { return SHARD_POOL.filter((p) => !p.L || p.L.includes(layout)); }
+
+// 코스에 맞는 조각을 단계(tier)별로 고르고, 모자라면 같은 코스의 다른 조각으로 채운다
+function pickShards(r, layout, t1, t2, t3) {
+  const pool = shardPoolFor(layout);
+  const out = [
+    ...pick(r, pool.filter((p) => p.tier === 1), t1),
+    ...pick(r, pool.filter((p) => p.tier === 2), t2),
+    ...pick(r, pool.filter((p) => p.tier === 3), t3),
+  ];
+  const want = t1 + t2 + t3;
+  if (out.length < want) out.push(...pick(r, pool.filter((p) => !out.includes(p)), want - out.length));
+  return out;
+}
 
 const BREAKABLE = ['start', 'quayA', 'quayB', 'quayC', 'market1', 'market2', 'craneS', 'craneN', 'gap1', 'gap2', 'brk', 'light2'];
 const BASE_TIME = 45;
@@ -97,7 +127,10 @@ export function makeStage(n) {
   const local = ((n - 1) % 10) + 1; const inCh = (local - 1) / 9;
   const rival = n % 5 === 0;
   const ROUTES = ['classic', 'market', 'crane'];
-  const route = n < 3 || local === 1 ? 'classic' : ROUTES[(n * 5 + ch) % 3];
+  // 🛣 단계마다 코스가 바뀐다 (각 바다의 1단계와 맨 처음 두 단계는 익숙한 클래식)
+  const layout = n < 3 || local === 1 ? 'classic' : LAYOUT_IDS[(n * 2 + ch) % LAYOUT_IDS.length];
+  const LY = getLayout(layout);
+  const route = layout !== 'classic' || n < 3 || local === 1 ? 'classic' : ROUTES[(n * 5 + ch) % 3];
 
   let shards = [];
   if (!rival) {
@@ -105,15 +138,11 @@ export function makeStage(n) {
     const t3 = n < 26 ? 0 : Math.min(4, 1 + Math.floor((n - 26) / 9), count);
     const t2 = n < 12 ? 0 : Math.min(count - t3, 1 + Math.floor((n - 12) / 16));
     const t1 = Math.max(0, count - t2 - t3);
-    shards = [
-      ...pick(r, SHARD_POOL.filter((p) => p.tier === 1), t1),
-      ...pick(r, SHARD_POOL.filter((p) => p.tier === 2), t2),
-      ...pick(r, SHARD_POOL.filter((p) => p.tier === 3), t3),
-    ];
+    shards = pickShards(r, layout, t1, t2, t3);
   }
 
   const needed = new Set(shards.flatMap((p) => p.needs || []));
-  if (route === 'crane') needed.add('craneS');
+  if (route === 'crane' || layout === 'east') needed.add('craneS');
   const brokenN = n < 14 ? 0 : Math.min(4, Math.floor((n - 6) / 12));
   const cand = BREAKABLE.filter((id) => !needed.has(id));
   const broken = [];
@@ -131,8 +160,8 @@ export function makeStage(n) {
   const extra = shards.reduce((a, p) => a + p.extra, 0) + broken.length * 2 + barricades.length * 1.5
     + (route === 'crane' ? 6 : route === 'market' ? 4 : 0) + (quiz ? 10 : 0);
   const slack = 3.2 - 1.9 * Math.pow(f, 0.8);
-  const par = BASE_TIME + extra;
-  const timeLimit = rival ? 240 : Math.round(Math.min(240, par * slack) / sf);
+  const par = BASE_TIME * LY.par + extra;
+  const timeLimit = rival ? Math.round(Math.min(330, 240 * Math.max(1, LY.par * 0.85))) : Math.round(Math.min(300, par * slack) / sf);
   const goal = Math.round(par * Math.max(1.15, slack * 0.55) / sf);
   const maxFalls = n <= 11 ? Infinity : n <= 23 ? 6 : n <= 35 ? 4 : n <= 47 ? 3 : n <= 55 ? 2 : n <= 59 ? 1 : 0;
 
@@ -148,28 +177,33 @@ export function makeStage(n) {
     title: rival ? '라이벌전 — ' + C.name : C.name + ' ' + local,
     timeLimit, goal, shards, broken, barricades, bananas, items: true,
     chaser, chaserSpeed: 13 + 7 * f, chaserAccel: 0.1 + 0.12 * f,
-    quiz, buns: !!C.chinatown, route, maxFalls, monster: monsterFor(f), rival: rivalInfo,
-    amp: C.amp * (1 + 0.18 * inCh), endless: false,
+    quiz, buns: !!C.chinatown, route, layout, maxFalls, monster: monsterFor(f), rival: rivalInfo,
+    amp: C.amp * (1 + 0.18 * inCh), endless: false, shardsOptional: false,
   };
 }
 
+// opts: { layout, seed, chaser, noBananas, bonusShards }
+// 기록전·컴퓨터 대전·온라인에는 ✨보너스 조각 3개 — 모으면 🔥니트로 +1 (완주에 꼭 필요하지는 않아요)
 export function freeRules(chIdx = 0, opts = {}) {
   const C = CHAPTERS[chIdx] || CHAPTERS[0];
-  const r = rng(Date.now() % 100000);
+  const layout = opts.layout || 'classic';
+  const LY = getLayout(layout);
+  const r = rng(opts.seed !== undefined ? opts.seed : Date.now() % 100000);
+  const shards = opts.bonusShards === false ? [] : pickShards(r, layout, 2, 1, 0);
   return {
-    stage: 0, chapter: chIdx, chapterName: C.name, title: '자유 주행', timeLimit: 240, goal: null,
-    shards: [], broken: [], barricades: [], bananas: opts.noBananas ? [] : pick(r, BANANA_POOL, 3), items: true,
-    chaser: !!opts.chaser, chaserSpeed: 15, chaserAccel: 0.15,
+    stage: 0, chapter: chIdx, chapterName: C.name, title: '자유 주행', timeLimit: Math.round(Math.min(360, 240 * Math.max(1, LY.par * 0.85))), goal: null,
+    shards, shardsOptional: true, broken: [], barricades: [], bananas: opts.noBananas ? [] : pick(r, BANANA_POOL, 3), items: true,
+    chaser: !!opts.chaser, chaserSpeed: 15, chaserAccel: 0.15, layout,
     quiz: !!C.quiz, buns: !!C.chinatown, route: 'classic', maxFalls: Infinity, rival: null, amp: C.amp,
     monster: { firstTail: 7, tailEvery: 14.5, firstDive: 48, diveEvery: 74 }, endless: false,
   };
 }
 
 export function endlessRules(chIdx = 0) {
-  const R = freeRules(chIdx, {});
+  const R = freeRules(chIdx, { layout: 'classic', bonusShards: false });
   return Object.assign(R, {
     title: '끝없는 파도', timeLimit: Infinity, endless: true, chaser: true, chaserSpeed: 13, chaserAccel: 0.06,
-    bananas: pick(rng(7), BANANA_POOL, 4),
+    bananas: pick(rng(7), BANANA_POOL, 4), shardsOptional: true,
   });
 }
 
@@ -184,9 +218,12 @@ export function describeStage(R) {
   const L = [];
   if (R.rival) L.push('🏁 라이벌 ' + R.rival.count + '명과 경주 — <b>1등</b>으로 도착해야 클리어');
   else L.push('⏱ 제한 시간 <b>' + Math.floor(R.timeLimit / 60) + '분 ' + String(R.timeLimit % 60).padStart(2, '0') + '초</b> · 목표 ' + R.goal + '초');
+  const LY = getLayout(R.layout);
+  L.push(`🛣 코스: <b>${LY.icon} ${LY.name}</b> — ${LY.desc}`);
   if (R.route === 'market') L.push('🛣 루트: <b>시장 골목 관문</b>을 꼭 지나야 해요 (꼬리 지름길은 안 돼요!)');
   if (R.route === 'crane') L.push('🏗 루트: <b>크레인 관문</b>(크레인 꼭대기)에 올라가야 해요 — 고리나 꼬리 캐터펄트로!');
-  if (R.shards.length) L.push('✨ 등불 조각 <b>' + R.shards.length + '개</b>를 모두 모은 뒤 등대 옥상에 착지 (' + R.shards.map((p) => p.name).join(', ') + ')');
+  if (R.shards.length) L.push('✨ <b>등불 조각 ' + R.shards.length + '개를 모두</b> 모아야 등대에 불이 켜져요 (꼭 필요! 못 모으면 등대에 내려도 클리어 안 돼요) — ' + R.shards.map((p) => p.name).join(', '));
+  else if (!R.rival) L.push('✨ 이 단계는 등불 조각 없이 관문만 지나 등대 옥상에 착지하면 클리어!');
   if (R.broken.length) L.push('🔧 고장 난 고리 <b>' + R.broken.length + '개</b> — 빨간 고리는 와이어가 안 걸려요');
   if (R.barricades.length) L.push('🚧 바리케이드 <b>' + R.barricades.length + '개</b> — 점프로 넘어요');
   if (R.bananas.length) L.push('🍌 바나나 껍질 <b>' + R.bananas.length + '개</b> — 밟으면 미끄러져요');

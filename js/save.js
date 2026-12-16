@@ -1,6 +1,7 @@
 // 로그인 + 기록 저장 — 이 브라우저(localStorage)에 저장하고,
 // 온라인 서버가 켜져 있으면 같은 닉네임·비밀번호로 어느 기기에서든 이어서 할 수 있게 동기화한다.
-import { Net } from './net.js';
+import { Net } from './net.js?v=5';
+import { isBad } from './filter.js?v=5';
 
 const KEY = 'riftline.save.v1';
 const TUT_KEY = 'riftline.tutorialSeen';
@@ -94,6 +95,9 @@ export const Save = {
       d.current = nick; save(d); sync(nick, local);
       return { ok: true, created: false, nick };
     }
+    // 10. 새 계정을 만들 때: 비속어·선정적·폭력적인 말이 들어간 닉네임·비밀번호는 안 돼요
+    if (isBad(nick)) return { ok: false, msg: '🚫 이 닉네임은 쓸 수 없어요. 바르고 고운 이름으로 지어 주세요.' };
+    if (isBad(pass)) return { ok: false, msg: '🚫 비밀번호에 쓸 수 없는 말이 들어 있어요. 다른 비밀번호로 해 주세요.' };
     const salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
     d.users[nick] = { salt, hash: await hash(salt, pass), created: Date.now(), records: {}, badges: {}, stages: {}, endless: [], char: 'lupi' };
     d.current = nick;

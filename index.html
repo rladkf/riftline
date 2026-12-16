@@ -9,8 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=4">
-<link rel="stylesheet" href="css/v2.css?v=4">
+<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="stylesheet" href="css/v2.css?v=5">
 <script type="importmap">
 {
   "imports": {
@@ -61,18 +61,19 @@
     <p class="welcome"><span id="myCharBadge" class="char-badge"></span> 어서 와요, <b id="welcomeNick"></b> 수호대원! <span id="bestLine"></span></p>
     <div class="menu-top">
       <label>🗺 맵 <select id="mapSel"></select></label>
+      <label>🛣 코스 <select id="courseSel"></select></label>
       <span class="tiny" id="netState"></span>
     </div>
     <div class="cards">
       <div class="card stagecard" id="cardStage">
         <h3>🗺 스테이지 도전</h3>
-        <p>1~60단계! 6개의 바다와 <b class="kw">🏮 차이나타운</b>, 단계마다 바뀌는 루트가 기다려요.</p>
+        <p>1~60단계! 6개의 바다와 <b class="kw white">🏮 차이나타운</b>, 단계마다 바뀌는 코스가 기다려요.</p>
         <p class="prog" id="stageProg"></p>
-        <button class="btn primary" id="btnStage">단계 고르기</button>
+        <button class="btn primary" id="btnStage">출발</button>
       </div>
       <div class="card" id="cardSolo">
         <h3>⏱ 기록전</h3>
-        <p>혼자 달려 완주 시간을 겨뤄요. 전체 랭킹 <b class="kw">TOP 20</b>에 도전!</p>
+        <p>혼자 달려 완주 시간을 겨뤄요. 코스마다 전체 랭킹 <b class="kw">TOP 20</b>에 도전!</p>
         <label class="chk"><input type="checkbox" id="soloChaser"> 👻 먹구름 유령 추격 켜기</label>
         <button class="btn primary" id="btnSolo">출발</button>
       </div>
@@ -92,7 +93,7 @@
       </div>
       <div class="card online" id="cardOnline">
         <h3>🌐 온라인 대전</h3>
-        <p>여러 기기에서 친구들과 같은 맵에서 실시간 경주! 방 번호 4자리로 모여요.</p>
+        <p>친구들과 실시간 경주! 방 목록에서 골라 들어가요. 방 하나에 <b class="kw">최대 8명</b>.</p>
         <button class="btn primary" id="btnOnline">방 만들기 / 참가</button>
       </div>
     </div>
@@ -127,6 +128,7 @@
       <button class="btn tab" id="rankTabEndless">🌊 끝없는 파도 TOP 20</button>
       <button class="btn tab" id="rankTabMine">🙋 내 기록</button>
       <select id="rankMapSel"></select>
+      <select id="rankCourseSel"></select>
     </div>
     <p class="tiny" id="rankSource"></p>
     <table id="rankTable"></table>
@@ -153,52 +155,109 @@
     <div class="pop-head"><h3>🌐 온라인 대전</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
     <div id="onlineOff" class="tiny"></div>
     <div id="onlineLobby">
-      <p>친구들과 <b class="kw">같은 방 번호</b>로 들어오면 같은 맵에서 함께 달려요. 서로 부딪히면 밀려나요!</p>
-      <div class="row"><button class="btn primary" id="btnCreateRoom">➕ 새 방 만들기 (지금 고른 맵)</button></div>
-      <div class="row join-row">
-        <input id="joinCode" type="text" inputmode="numeric" maxlength="4" placeholder="0000">
-        <button class="btn" id="btnJoinRoom">🚪 방 번호로 들어가기</button>
+      <div class="ol-grid">
+        <section class="ol-box">
+          <h4>➕ 새 방 만들기</h4>
+          <label>방 이름 <span class="hint">2~14자 · 한글/영문/숫자</span>
+            <input id="newRoomName" type="text" maxlength="14" placeholder="예: 3반 등대 원정대" spellcheck="false" autocomplete="off">
+          </label>
+          <div class="row">
+            <label>🗺 맵 <select id="newRoomMap"></select></label>
+            <label>🛣 코스 <select id="newRoomCourse"></select></label>
+          </div>
+          <button class="btn primary" id="btnCreateRoom">방 만들기 (방장이 돼요 👑)</button>
+          <p class="tiny">방 하나에 <b>최대 8명</b>까지 함께 달릴 수 있어요.</p>
+        </section>
+        <section class="ol-box">
+          <h4>🚪 열린 방 목록 <small>(눌러서 들어가기)</small></h4>
+          <div id="roomList"><p class="tiny">불러오는 중…</p></div>
+          <div class="row join-row"><input id="joinCode" type="text" inputmode="numeric" maxlength="4" placeholder="0000"><button class="btn" id="btnJoinRoom">방 번호로 들어가기</button></div>
+        </section>
       </div>
     </div>
     <div id="roomView">
-      <p class="tiny">친구에게 이 번호를 알려 주세요</p>
-      <div class="room-code" id="roomCode">----</div>
-      <p id="roomMap" class="tiny"></p>
+      <div class="rv-head">
+        <div><div class="rv-name" id="roomName">방 이름</div><div class="tiny">방 번호 <b id="roomCode">----</b> · <span id="roomCount"></span></div></div>
+        <div class="rv-opts">
+          <label>🗺 맵 <select id="roomMapSel"></select></label>
+          <label>🛣 코스 <select id="roomCourseSel"></select></label>
+        </div>
+      </div>
       <ul id="roomPlayers"></ul>
+      <div class="chat">
+        <div id="chatLog"></div>
+        <div class="chat-in"><input id="chatInput" type="text" maxlength="60" placeholder="고운 말로 인사해요 (Enter로 보내기)" autocomplete="off" spellcheck="false"><button class="btn" id="btnChatSend">보내기</button></div>
+      </div>
       <div class="row center">
         <button class="btn primary" id="btnRoomStart">🏁 경주 시작 (방장)</button>
         <button class="btn" id="btnRoomLeave">방 나가기</button>
       </div>
+      <p class="tiny">👑 방장만 경주를 시작할 수 있어요. 시작을 누르면 5초 뒤에 모두 함께 출발! 경주가 시작되면 아무도 멈추거나 끝낼 수 없어요.</p>
     </div>
     <p class="msg" id="roomMsg"></p>
   </div>
 
   <div class="panel side" id="helpPanel">
     <div class="pop-head"><h3>🎮 조작법 · 규칙</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
-    <ul class="keys">
-      <li><kbd>W</kbd>/<kbd>↑</kbd> 앞으로 · <kbd>S</kbd>/<kbd>↓</kbd> 브레이크, 멈춘 뒤 누르면 <b>뒤로 가기</b></li>
-      <li><kbd>A</kbd>/<kbd>D</kbd> 또는 <kbd>←</kbd>/<kbd>→</kbd> 방향 전환 (멈춰서도 제자리 회전)</li>
-      <li><kbd>Space</kbd> 점프 (토토는 공중에서 한 번 더!)</li>
-      <li><kbd>Q</kbd>를 누른 채 방향키 <b>드리프트</b> → 게이지가 차면 🔥니트로 1개 · <kbd>F</kbd> 니트로 쓰기</li>
-      <li>❓ <b>무지개 물음표 상자 = 아이템 상자</b>! 지나가면 아이템이 생기고 <kbd>C</kbd>로 써요 (2개까지 보관)</li>
-      <li><kbd>E</kbd> 또는 <kbd>클릭</kbd> 와이어 — <b>톡</b> 누르면 자동 착지, <b>꾹</b> 누르면 직접 스윙(<kbd>A</kbd>/<kbd>D</kbd> 방향, <kbd>W</kbd> 흔들기), 떼면 발사!</li>
-      <li><b>마우스 드래그</b>(오른쪽 버튼, 또는 고리가 없을 때 왼쪽) 시점 360° 회전 · <b>휠</b> 확대/축소</li>
-      <li><kbd>Enter</kbd> 일시정지 · <kbd>Esc</kbd> 끝내기 · <kbd>R</kbd> 체크포인트로 복귀 · <kbd>M</kbd> 소리 · <kbd>1</kbd>~<kbd>4</kbd> 중국어 퀴즈 답</li>
-      <li>📱 <b>모바일</b>: 왼쪽 조이스틱으로 이동, 오른쪽 버튼으로 점프·와이어·드리프트·니트로·아이템, 화면 오른쪽을 끌면 시점 회전</li>
-      <li>🧭 <b>나침반</b>(화면 위 가운데): 화면이 보는 방향 · 🎯다음 목표 · 🗼등대 · ✨가까운 등불 조각 방향</li>
-    </ul>
+    <div class="help-sec keys-sec">
+      <h4>⌨️ 조작 키</h4>
+      <div id="helpKeys"></div>
+    </div>
+    <div class="help-sec feat-sec">
+      <h4>⭐ 기능</h4>
+      <ul>
+        <li><kbd>Space</kbd>를 <b>꾹</b> 누르면 더 높이 점프해요.</li>
+        <li>아이템은 <b>5개</b>까지 모아요 — <kbd>F</kbd>로 고르고 <kbd>G</kbd>로 써요.</li>
+        <li><kbd>Q</kbd> 드리프트로 게이지를 채우면 🔥니트로, <kbd>Tab</kbd>으로 2초 가속!</li>
+        <li>고리 와이어는 <b>50m 안</b>에서만 걸려요. 유령에게 얼면 <kbd>Space</kbd> 연타!</li>
+        <li>게임 중 <kbd>H</kbd> 또는 ❔ 버튼으로 조작법을 다시 볼 수 있어요.</li>
+      </ul>
+    </div>
+    <div class="help-sec race-sec">
+      <h4>🏁 경주 규칙</h4>
+      <ul>
+        <li>화면 위 <b>관문 순서</b>대로 지나 <b>등대 옥상</b>에 착지하면 완주!</li>
+        <li>🛣 <b>코스</b>마다 관문과 길이 달라요 (클래식 · 서쪽 해안길 · 동쪽 징검다리 · 지그재그 항구 · 바다 한 바퀴). 메뉴에서 고르거나 🎲 매번 다르게!</li>
+        <li>둥근 초록 고리 관문에는 <b>번호</b>가 있어요. 다음 관문엔 하늘까지 <b>빛기둥</b>이 서요.</li>
+        <li>길은 하나가 아니에요! 섬·배·부교·고리를 이용한 <b>지름길</b>을 찾아보세요.</li>
+      </ul>
+    </div>
+    <div class="help-sec shard-sec">
+      <h4>✨ 등불 조각</h4>
+      <ul>
+        <li><b>스테이지</b>: 조각이 있는 단계는 <b>모두</b> 모아야 등대에 불이 켜져요. 하나라도 모자라면 등대에 내려도 클리어가 안 되고, 시간이 끝나면 실패!</li>
+        <li><b>기록전 · 대전 · 온라인</b>: 보너스 조각 3개 — 하나 모을 때마다 <b>🔥니트로 +1</b> (안 모아도 완주 가능)</li>
+        <li><b>끝없는 파도</b>: 조각 하나에 <b>+100점</b></li>
+        <li>몇 개 모았는지는 화면 왼쪽 위 <b>✨ 조각 카드</b>와 지도의 ✨로 확인해요.</li>
+      </ul>
+    </div>
+    <div class="help-sec sea-sec">
+      <h4>🌊 바다 · 안전</h4>
+      <ul>
+        <li>바다에 빠지면 3초 뒤 마지막 관문에서 다시 출발해요. 막히면 <b>↻ 다시 시작</b>!</li>
+        <li>바다 위 <b>배(오리배·뗏목·어선·요트·바지선·유람선)</b>와 <b>바위섬</b>에 내려앉으면 안전해요.</li>
+        <li>👻 <b>먹구름 유령</b>에게 잡히면 3초 동안 얼어붙어요.</li>
+      </ul>
+    </div>
+    <div class="help-sec ct-sec">
+      <h4>🏮 차이나타운</h4>
+      <ul>
+        <li>땅 위를 달리면 상인이 나타나 <b>중국어</b>로 말을 걸어요. 뜻을 <kbd>1</kbd>~<kbd>4</kbd>로 고르면 — 맞히면 부스터, 틀리면 5초 꽁꽁!</li>
+        <li>🍜 짜장 파워 아이템은 차이나타운에서만 나와요. 굴러오는 🥯 공갈빵 조심!</li>
+      </ul>
+    </div>
+    <div class="help-sec star-sec">
+      <h4>⭐ 별 받기 · 🌐 온라인</h4>
+      <ul>
+        <li>★ 클리어 · ★★ 목표 시간 안 · ★★★ 목표 시간 안 + 한 번도 안 빠짐</li>
+        <li>온라인 방은 <b>최대 8명</b>. 방장만 시작할 수 있고, 시작하면 5초 뒤 출발 — 경주 중에는 아무도 멈추거나 끝낼 수 없어요.</li>
+      </ul>
+    </div>
+    <div class="help-sec item-sec">
+      <h4>🎁 아이템 도감</h4>
+      <div id="helpItems"></div>
+    </div>
     <p class="tiny">💡 Shift는 Windows ‘고정 키’ 창을, Ctrl+W는 브라우저 탭 닫기를 일으켜서 쓰지 않아요.</p>
-    <h3>✨ 규칙</h3>
-    <ul>
-      <li><b>등비늘 관문 → 시장 간판 → 부두 종탑</b>을 지나 <b>등대 옥상</b>에 착지하면 완주! 단계에 따라 <b>시장 골목 관문</b>이나 <b>크레인 관문</b>을 꼭 지나야 할 때도 있어요.</li>
-      <li><b>✨ 등불 조각</b>이 있는 단계는 모두 모아야 등대에 불을 켤 수 있어요.</li>
-      <li>바다 위에 떠 있는 <b>배(오리배·뗏목·어선·요트·바지선·유람선)</b> 위에 착지하면 빠지지 않아요.</li>
-      <li>🏮 <b>차이나타운</b>: 상인이 중국어로 말을 걸면 뜻을 골라요. 맞히면 부스터, 틀리면 5초 꽁꽁!</li>
-      <li>👻 <b>먹구름 유령</b>이 쫓아오는 단계도 있어요. 잡히면 3초 동안 얼어붙어요.</li>
-      <li>바다에 빠지면 3초 뒤 마지막 체크포인트에서 복귀해요. 막히면 <b>↻ 다시 시작</b> 버튼!</li>
-      <li>별 ★ 클리어 · ★★ 목표 시간 안 · ★★★ 목표 시간 안 + 한 번도 안 빠짐</li>
-    </ul>
-    <p class="tiny">3D 마을 에셋: KayKit Medieval Hexagon Pack — Kay Lousberg (CC0) · 괴수·캐릭터·음악·효과음은 코드로 생성</p>
   </div>
 </section>
 
@@ -224,6 +283,7 @@
 <section id="hud">
   <div id="hudTL" class="hud-col">
     <div id="timerBox" class="hcard"><div class="lbl" id="stageLbl"></div><div class="lbl" id="timerLbl">남은 시간</div><div id="timer">4:00.00</div><div id="elapsed">기록 0:00.00</div></div>
+    <div id="shardBox" class="hcard"></div>
     <div id="hudBtns">
       <button class="hbtn" id="hbPause" title="일시정지 (Enter)">⏸</button>
       <button class="hbtn" id="hbRestart" title="처음부터 다시 시작">↻</button>
@@ -246,8 +306,8 @@
   </div>
   <div id="hudBL">
     <div id="speedBox" class="hcard"><div id="speed">0</div><div class="lbl">km/h</div><div id="boostBar"><i></i></div></div>
-    <div id="nitroBox" class="hcard"><div class="hc-title">🔥 니트로 <kbd>F</kbd></div><div id="nitroIcons"></div><div id="gaugeBar"><i></i></div><div class="lbl small">드리프트 <kbd>Q</kbd>로 충전</div></div>
-    <div id="itemBox" class="hcard"><div class="hc-title">🎁 아이템 <kbd>C</kbd></div><div class="item-row"><div class="slot" id="itemSlot1"></div><div class="slot small" id="itemSlot2"></div></div><div id="itemName"></div></div>
+    <div id="nitroBox" class="hcard"><div class="hc-title">🔥 니트로 <kbd>Tab</kbd></div><div id="nitroIcons"></div><div id="gaugeBar"><i></i></div><div class="lbl small">드리프트 <kbd>Q</kbd>로 충전</div></div>
+    <div id="itemBox" class="hcard"><div class="hc-title">🎁 아이템 <kbd>G</kbd></div><div class="item-row"><div class="slot" id="itemSlot1"></div><div class="slot small" id="itemSlot2"></div></div><div id="itemName"></div></div>
   </div>
   <div id="itemPop"><div class="ip-icon"></div><div class="ip-name"></div><div class="ip-desc"></div><div class="ip-key"></div></div>
   <div id="hint"></div>
@@ -287,6 +347,7 @@
     <h2 id="resTitle">완주!</h2>
     <div id="resTime" class="big"></div>
     <div id="resDiff" class="diff"></div>
+    <canvas id="resStage" width="640" height="230"></canvas>
     <div class="row center">
       <button class="btn primary" id="btnNext">다음 단계 ▶ (Enter)</button>
       <button class="btn primary" id="btnRetry">다시 하기 (Enter)</button>
@@ -306,7 +367,7 @@
   </div>
 </section>
 
-<script type="module" src="js/main.js?v=4"></script>
+<script type="module" src="js/main.js?v=5"></script>
 <script>
   // 시작 전에 생긴 오류는 어느 파일 몇 번째 줄인지 함께 보여 준다
   window.addEventListener('error', function (e) {

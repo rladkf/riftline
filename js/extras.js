@@ -1,5 +1,5 @@
 // v2 추가 코스 데이터: 루트 관문, 정박한 배, 아이템 상자, 바나나, 바리케이드, 차이나타운 구역
-import { DECK_Y } from './course.js';
+import { DECK_Y } from './course.js?v=5';
 
 // 단계마다 꼭 지나야 하는 '루트 관문' (등비늘 관문과 시장 간판 사이에 들어간다)
 export const ROUTE_GATES = {
@@ -18,11 +18,19 @@ export const BOAT_TYPES = {
 };
 // [종류, x, z, 회전]
 export const BOATS = [
-  ['duck', 13, -22, 0], ['raft', -11, -40, 0], ['fish', 20, -115, 0.1], ['barge', 22, -180, 0],
+  ['duck', 16, -4, 0], ['raft', -12, -16, 0], ['fish', 20, -115, 0.1], ['barge', 22, -180, 0],
   ['duck', -6, -250, 0.3], ['ferry', 3, -332, 0], ['raft', 46, -500, 0], ['duck', 14, -516, 0],
   ['yacht', 44, -622, 0.3], ['raft', -6, -664, 0], ['fish', 30, -690, Math.PI / 2], ['barge', -30, -700, 0.2],
   ['ferry', -45, -540, 0.1], ['barge', 70, -520, 0], ['yacht', 60, -200, 0.5], ['duck', -30, -560, 1.2],
   ['fish', 55, -700, 2.2], ['fish', 95, -60, 0.8], ['yacht', -40, 10, 1.9], ['raft', -100, -560, 0.4],
+  // 16. 바다에 빠지기 쉬운 곳마다 착지할 배를 더 띄움
+  ['raft', 25, -55, 0], ['duck', 19, -140, 0.2], ['raft', 16, -86, 0], ['duck', -14, 22, 0],
+  ['duck', 56, -73, 0], ['raft', 34, -106, 0], ['duck', 34, -153, 0.4], ['raft', 34, -202, 0],
+  ['duck', 106, -262, 0], ['raft', 80, -236, 0], ['raft', 9, -380, 0], ['duck', 9, -356, 0.6],
+  ['raft', 46, -528, 0], ['duck', 14, -498, 0], ['barge', -10, -500, 0], ['raft', 8, -545, 0.3],
+  ['fish', -15, -560, 0.2], ['duck', -80, -526, 0], ['raft', -52, -515, 0], ['duck', -22, -588, 1.57],
+  ['duck', -22, -612, 1.57], ['duck', 20, -662, 0.5], ['raft', -20, -680, 0], ['yacht', 10, -728, 1.2],
+  ['raft', -15, -718, 0], ['duck', 2, -630, 0], ['raft', -46, -628, 0.3], ['duck', 38, -608, 0],
 ];
 
 // 21. 아이템 상자 위치 [x, 바닥 높이, z]  · m: 두둥 등 위(척추 비율)
@@ -36,6 +44,10 @@ export const ITEM_SPOTS = [
   [26, DECK_Y, -515], [34, DECK_Y, -515],
   [24, DECK_Y, -578], [36, DECK_Y, -578],
   [12, 22, -648], [3, 3.0, -332],
+  // 새 길 위의 아이템 상자
+  [-24, DECK_Y, -60], [26, DECK_Y, -25], [42, DECK_Y, -58], [48, DECK_Y, -58], [45, DECK_Y, -95],
+  [45, DECK_Y, -175], [78, DECK_Y, -217], [95, DECK_Y, -282], [-4, DECK_Y, -368], [26, DECK_Y, -368],
+  [-69, DECK_Y, -505], [-63, DECK_Y, -505], [-66, DECK_Y, -580], [-48, DECK_Y, -598], [6, DECK_Y, -598], [-28, 22, -660],
 ];
 
 // 코스에 놓이는 바나나 껍질 후보 [x, y, z]
@@ -53,10 +65,21 @@ export const BARRICADE_POOL = [
 
 // 차이나타운 거리(서쪽 부두) — 중국어 퀴즈가 나오는 구역, 공갈빵이 굴러다니는 줄
 export const CT_ZONE = { x0: -78, x1: -17, z0: -398, z1: -64 };
+// 상인이 말을 거는 땅 (차이나타운 거리 + 광장 + 서쪽 산책로·방파제 + 부교 + 동쪽 부잔교)
+export const CT_ZONES = [
+  CT_ZONE, { x0: -78, x1: 66, z0: -472, z1: -398 }, { x0: -30, x1: -7, z0: -66, z1: -34 },
+  { x0: -72, x1: -60, z0: -604, z1: -468 }, { x0: -72, x1: 24, z0: -604, z1: -592 }, { x0: -19, x1: 38, z0: -372, z1: -364 },
+  { x0: 7, x1: 50, z0: -70, z1: -20 }, { x0: 36, x1: 66, z0: -398, z1: -336 },
+];
 export const BUN_LANES = [
   { z: -150, x0: -74, x1: -19, speed: 9 }, { z: -212, x0: -74, x1: -19, speed: 11 },
   { z: -262, x0: -74, x1: -19, speed: 10 }, { z: -312, x0: -74, x1: -19, speed: 12 },
 ];
 
 // 맵(챕터) id → 개인 기록 저장 키 (노을 바다는 예전 기록과 이어짐)
-export function recKey(mapId) { return mapId === 'sunset' ? 'noeul' : 'noeul_' + mapId; }
+// 코스(레이아웃)가 다르면 기록도 따로 (클래식 코스는 예전 기록과 그대로 이어짐)
+export function recKey(mapId, layout = 'classic') {
+  const base = mapId === 'sunset' ? 'noeul' : 'noeul_' + mapId;
+  return !layout || layout === 'classic' ? base : base + '__' + layout;
+}
+export function boardKey(mapId, layout = 'classic') { return 'time_' + mapId + (!layout || layout === 'classic' ? '' : '__' + layout); }

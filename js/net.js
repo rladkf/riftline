@@ -1,6 +1,6 @@
 // 온라인 기능 — Firebase Realtime Database (실시간 대전 · 전체 랭킹 · 기기 간 이어하기)
 // firebase-config.js가 비어 있으면 자동으로 꺼지고, 게임은 '이 기기'에서만 동작한다.
-import { FIREBASE_CONFIG } from './firebase-config.js';
+import { FIREBASE_CONFIG } from './firebase-config.js?v=5';
 
 const VER = '10.12.2';
 let D = null; let db = null;
@@ -66,7 +66,11 @@ export const Net = {
   },
 
   // ---------- 온라인 대전 방 ----------
-  async createRoom(me, map) {
+  // 3. 방 하나에 최대 8명 (출발대 자리 8칸 · 실시간 위치를 서로 주고받는 양 · 학교 컴퓨터 성능을 생각한 인원)
+  MAX_PLAYERS: 8,
+
+  // opts = { map, course, name }
+  async createRoom(me, opts) {
     if (!this.enabled) throw new Error('온라인 서버가 꺼져 있어요');
     let code = null;
     for (let i = 0; i < 25; i++) {
@@ -75,18 +79,24 @@ export const Net = {
       if (!s.exists() || this.now() - (s.val().created || 0) > 3 * 3600e3) { code = c; break; }
     }
     if (!code) throw new Error('방 번호를 만들지 못했어요. 다시 눌러 주세요');
-    await D.set(this.ref(`rooms/${code}`), { meta: { map, state: 'lobby', startAt: 0, round: 0, created: D.serverTimestamp() } });
-    return this.joinRoom(code, me);
+    const meta = { map: opts.map, course: opts.course || 'random', name: opts.name, state: 'lobby', startAt: 0, round: 0, created: D.serverTimestamp(), max: this.MAX_PLAYERS };
+    await D.set(this.ref(`rooms/${code}`), { meta });
+    return this.joinRoom(code, me, true);
   },
-  async joinRoom(code, me) {
+  async joinRoom(code, me, creating = false) {
     if (!this.enabled) throw new Error('온라인 서버가 꺼져 있어요');
     code = String(code || '').replace(/\D/g, '');
     if (code.length !== 4) throw new Error('방 번호는 숫자 4자리예요');
     const s = await D.get(this.ref(`rooms/${code}/meta`));
     if (!s.exists()) throw new Error(`${code}번 방이 없어요`);
     const meta = s.val();
-    if (meta.state === 'countdown' && this.now() < (meta.startAt || 0) + 300e3 && !(this.room && this.room.code === code)) {
+    if (this.racing(meta) && !(this.room && this.room.code === code)) {
       throw new Error('지금 경주 중인 방이에요. 끝나면 다시 들어와요!');
+    }
+    if (!creating) {
+      const ps = await D.get(this.ref(`rooms/${code}/players`));
+      const n = ps.exists() ? Object.keys(ps.val() || {}).length : 0;
+      if (n >= this.MAX_PLAYERS) throw new Error(`방이 꽉 찼어요 (최대 ${this.MAX_PLAYERS}명)`);
     }
     this.leaveRoom();
     const base = `rooms/${code}`;
@@ -94,27 +104,67 @@ export const Net = {
     await D.set(pref, { nick: me.nick, char: me.char, joined: D.serverTimestamp() });
     D.onDisconnect(pref).remove();
     D.onDisconnect(this.ref(`${base}/live/${this.pid}`)).remove();
-    const room = this.room = { code, base, meta, players: {}, results: {}, unsubs: [], joinedAt: this.now() };
+    const room = this.room = { code, base, meta, players: {}, results: {}, chat: [], unsubs: [], joinedAt: this.now(), hostSet: false };
     const on = (p, fn) => room.unsubs.push(D.onValue(this.ref(base + p), (snap) => { if (this.room === room) fn(snap.val()); }));
-    on('/meta', (v) => { if (!v) { this.emit('closed'); return; } room.meta = v; this.emit('meta', v); });
-    on('/players', (v) => { room.players = v || {}; this.emit('players', room.players); });
+    on('/meta', (v) => { if (!v) { this.emit('closed'); return; } room.meta = v; this.syncLobby(); this.emit('meta', v); });
+    on('/players', (v) => { room.players = v || {}; this.syncLobby(); this.emit('players', room.players); });
     on('/live', (v) => { this.emit('live', v || {}); });
     on('/results', (v) => { room.results = v || {}; this.emit('results', room.results); });
     const q = D.query(this.ref(base + '/events'), D.orderByChild('t'), D.startAt(room.joinedAt - 1000));
     room.unsubs.push(D.onChildAdded(q, (snap) => { const e = snap.val(); if (this.room === room && e && e.by !== this.pid) this.emit('event', e); }));
+    // 대기실 채팅 (최근 40개)
+    const cq = D.query(this.ref(base + '/chat'), D.limitToLast(40));
+    room.unsubs.push(D.onChildAdded(cq, (snap) => {
+      const m = snap.val(); if (this.room !== room || !m) return;
+      room.chat.push(m); if (room.chat.length > 60) room.chat.shift();
+      this.emit('chat', m);
+    }));
     return code;
   },
+  racing(meta) { return !!meta && meta.state === 'countdown' && this.now() < (meta.startAt || 0) + 400e3; },
   playerList() {
     const r = this.room; if (!r) return [];
     return Object.entries(r.players || {}).map(([pid, p]) => Object.assign({ pid }, p)).sort((a, b) => (a.joined || 0) - (b.joined || 0));
   },
   isHost() { const l = this.playerList(); return l.length > 0 && l[0].pid === this.pid; },
-  async startRound(map) {
+  // 방장이 '열린 방 목록'(lobby)에 이 방을 올려 둔다. 방장이 나가면 다음 사람이 이어받는다.
+  syncLobby() {
+    const r = this.room; if (!r || !this.isHost() || !r.meta) return;
+    const lref = this.ref('lobby/' + r.code);
+    if (!r.hostSet) { r.hostSet = true; try { D.onDisconnect(lref).remove(); } catch (e) { /* 무시 */ } }
+    const m = r.meta;
+    D.set(lref, {
+      code: r.code, name: m.name || (r.code + '번 방'), map: m.map, course: m.course || 'random', n: this.playerList().length,
+      max: this.MAX_PLAYERS, state: this.racing(m) ? 'racing' : 'lobby', created: m.created || this.now(), host: (this.playerList()[0] || {}).nick || '',
+    }).catch(() => {});
+  },
+  // 열린 방 목록 구독 → 끊을 때 쓰는 함수를 돌려준다
+  watchLobby(cb) {
+    if (!this.enabled) { cb([]); return () => {}; }
+    try {
+      return D.onValue(this.ref('lobby'), (snap) => {
+        const v = snap.val() || {};
+        const now = this.now();
+        const list = Object.values(v).filter((x) => x && x.code && x.n > 0 && now - (x.created || 0) < 6 * 3600e3);
+        list.sort((a, b) => (b.created || 0) - (a.created || 0));
+        cb(list);
+      }, (err) => { console.warn('방 목록 실패', err); cb(null); });
+    } catch (e) { cb(null); return () => {}; }
+  },
+  async setRoomOpts(o) {
+    const r = this.room; if (!r || !this.isHost()) return;
+    await D.update(this.ref(r.base + '/meta'), o).catch(() => {});
+  },
+  sendChat(nick, text) {
+    const r = this.room; if (!r) return Promise.resolve();
+    return D.push(this.ref(r.base + '/chat'), { by: this.pid, nick, text: String(text).slice(0, 60), t: D.serverTimestamp() });
+  },
+  async startRound(map, raceCourse) {
     const r = this.room; if (!r) return;
     await D.remove(this.ref(r.base + '/results'));
-    await D.update(this.ref(r.base + '/meta'), { state: 'countdown', startAt: this.now() + 5000, map, round: (r.meta.round || 0) + 1 });
+    await D.update(this.ref(r.base + '/meta'), { state: 'countdown', startAt: this.now() + 5000, map, raceCourse, round: (r.meta.round || 0) + 1 });
   },
-  async toLobby() { if (this.room) await D.update(this.ref(this.room.base + '/meta'), { state: 'lobby' }).catch(() => {}); },
+  async toLobby() { if (this.room && this.isHost()) await D.update(this.ref(this.room.base + '/meta'), { state: 'lobby' }).catch(() => {}); },
   sendLive(o) { if (this.room) D.set(this.ref(`${this.room.base}/live/${this.pid}`), o).catch(() => {}); },
   sendEvent(e) { if (this.room) D.push(this.ref(this.room.base + '/events'), Object.assign({}, e, { by: this.pid, t: D.serverTimestamp() })).catch(() => {}); },
   finish(o) { if (this.room) D.set(this.ref(`${this.room.base}/results/${this.pid}`), o).catch(() => {}); },
@@ -123,6 +173,11 @@ export const Net = {
     for (const u of r.unsubs) { try { u(); } catch (e) { /* 무시 */ } }
     D.remove(this.ref(`${r.base}/players/${this.pid}`)).catch(() => {});
     D.remove(this.ref(`${r.base}/live/${this.pid}`)).catch(() => {});
-    D.get(this.ref(r.base + '/players')).then((s) => { if (!s.exists()) D.remove(this.ref(r.base)).catch(() => {}); }).catch(() => {});
+    D.get(this.ref(r.base + '/players')).then((s) => {
+      if (!s.exists()) { D.remove(this.ref(r.base)).catch(() => {}); D.remove(this.ref('lobby/' + r.code)).catch(() => {}); return; }
+      // 남은 사람이 있으면 목록의 인원만 고쳐 둔다 (새 방장이 곧 다시 올려요)
+      D.update(this.ref('lobby/' + r.code), { n: Object.keys(s.val() || {}).length }).catch(() => {});
+    }).catch(() => {});
+    if (r.hostSet) { try { D.onDisconnect(this.ref('lobby/' + r.code)).cancel(); } catch (e) { /* 무시 */ } }
   },
 };

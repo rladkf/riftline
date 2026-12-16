@@ -27,6 +27,11 @@ export class Sfx {
     this.drfF = ctx.createBiquadFilter(); this.drfF.type = 'bandpass'; this.drfF.frequency.value = 2200; this.drfF.Q.value = 4;
     this.drfG = ctx.createGain(); this.drfG.gain.value = 0;
     this.drf.connect(this.drfF).connect(this.drfG).connect(this.master); this.drf.start();
+    // 5. 아이템 효과음은 크게: 전용 통로(크게 키우고, 찢어지지 않게 컴프레서로 눌러 줌)
+    this.itemComp = ctx.createDynamicsCompressor();
+    this.itemComp.threshold.value = -10; this.itemComp.ratio.value = 6; this.itemComp.attack.value = 0.003; this.itemComp.release.value = 0.2;
+    this.itemBus = ctx.createGain(); this.itemBus.gain.value = 1.9;
+    this.itemBus.connect(this.itemComp).connect(this.master);
     this.ready = true;
   }
 
@@ -149,4 +154,82 @@ export class Sfx {
   gull() { this.tone(1500, 0.12, 'square', 0.05, 0, 900); this.tone(1400, 0.14, 'square', 0.05, 0.16, 800); }
   seaSkip() { this.tone(200, 0.4, 'sine', 0.2, 0, 800); this.noiseHit(0.3, 2000, 0.15, 'highpass'); }
   shield() { this.tone(500, 0.5, 'sine', 0.15, 0, 1500); }
+
+  // ---------- 5. 아이템마다 어울리는 큰 효과음 ----------
+  // 갈매기 울음 한 번 ("끼-룩"): 높게 치솟았다가 꺾여 내려오는 거친 소리
+  gullCry(delay = 0, pitch = 1) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime + delay, B = this.itemBus;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2300 * pitch; f.Q.value = 1.6;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.setValueAtTime(0.42, t + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.3, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    f.connect(g).connect(B);
+    for (const [type, mul] of [['sawtooth', 1], ['square', 1.5]]) {
+      const o = c.createOscillator(); o.type = type;
+      o.frequency.setValueAtTime(1300 * pitch * mul, t);
+      o.frequency.exponentialRampToValueAtTime(2700 * pitch * mul, t + 0.09);   // 끼-
+      o.frequency.exponentialRampToValueAtTime(2300 * pitch * mul, t + 0.18);
+      o.frequency.exponentialRampToValueAtTime(1100 * pitch * mul, t + 0.4);    // -룩
+      const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 38; lg.gain.value = 90 * pitch * mul;
+      lfo.connect(lg).connect(o.frequency); lfo.start(t); lfo.stop(t + 0.45);
+      o.connect(f); o.start(t); o.stop(t + 0.45);
+    }
+    this.noiseHit(0.25, 3200 * pitch, 0.12, 'bandpass', delay, 2, 1600, B);
+  }
+  // 끼룩끼룩 (여러 마리)
+  gullCall() { this.gullCry(0, 1); this.gullCry(0.38, 1.08); this.gullCry(0.95, 0.94); this.gullCry(1.3, 1.12); }
+
+  item(id) {
+    if (!this.ready) return;
+    const B = this.itemBus;
+    switch (id) {
+      case 'rocket': // 점화 → 제트 굉음
+        this.tone(90, 0.25, 'square', 0.3, 0, 60, B);
+        this.noiseHit(1.6, 300, 0.55, 'bandpass', 0.05, 0.8, 2800, B);
+        this.tone(120, 1.5, 'sawtooth', 0.32, 0.05, 900, B);
+        this.tone(240, 1.2, 'sawtooth', 0.16, 0.1, 1700, B);
+        break;
+      case 'jump': // 보잉~ 용수철
+        this.tone(160, 0.55, 'square', 0.28, 0, 1100, B);
+        this.tone(220, 0.5, 'triangle', 0.3, 0.02, 1500, B);
+        for (let i = 0; i < 4; i++) this.tone(700 + i * 160, 0.09, 'sine', 0.2 - i * 0.03, 0.3 + i * 0.07, null, B);
+        break;
+      case 'dash': // 슉! 바람 가르기 + 번쩍
+        this.noiseHit(0.45, 600, 0.65, 'bandpass', 0, 1.2, 6000, B);
+        this.tone(1800, 0.25, 'sawtooth', 0.22, 0, 300, B);
+        this.tone(2600, 0.12, 'triangle', 0.18, 0.06, null, B);
+        break;
+      case 'gull': // 끼룩끼룩 + 날갯짓
+        this.gullCall();
+        for (let i = 0; i < 5; i++) this.noiseHit(0.12, 500, 0.3, 'lowpass', 0.15 + i * 0.16, 1, 200, B);
+        break;
+      case 'banana': // 휘이~익 (슬라이드 휘슬) + 툭
+        this.tone(1500, 0.6, 'sine', 0.35, 0, 300, B);
+        this.tone(1520, 0.6, 'sine', 0.2, 0, 310, B);
+        this.noiseHit(0.12, 700, 0.5, 'lowpass', 0.6, 1, null, B);
+        this.tone(140, 0.18, 'sine', 0.4, 0.6, 90, B);
+        break;
+      case 'giant': // 쿵! 쿵! 힘이 솟는 소리
+        for (let i = 0; i < 3; i++) { this.tone(70 - i * 6, 0.35, 'sine', 0.55, i * 0.22, 40, B); this.noiseHit(0.25, 220, 0.45, 'lowpass', i * 0.22, 1, 80, B); }
+        [262, 330, 392, 523, 659].forEach((f, i) => this.tone(f, 0.3, 'square', 0.12, 0.55 + i * 0.06, null, B));
+        this.tone(110, 0.9, 'sawtooth', 0.22, 0.55, 220, B);
+        break;
+      case 'magnet': // 위잉 위잉 (자석 끌어당김)
+        for (let i = 0; i < 3; i++) this.tone(180, 0.32, 'sawtooth', 0.22, i * 0.28, 520, B);
+        this.tone(880, 1.0, 'sine', 0.12, 0, 1320, B);
+        break;
+      case 'shield': // 반짝이는 방울 + 공명
+        [784, 988, 1175, 1568, 1976].forEach((f, i) => this.tone(f, 0.6, 'triangle', 0.18, i * 0.05, null, B));
+        this.tone(300, 0.9, 'sine', 0.3, 0, 900, B);
+        break;
+      case 'jjajang': // 징~ + 중국풍 5음 장식음 + 후루룩
+        this.tone(196, 1.8, 'sine', 0.4, 0, null, B); this.tone(294, 1.4, 'sine', 0.2, 0.01, null, B);
+        this.noiseHit(0.5, 900, 0.3, 'bandpass', 0, 1, null, B);
+        [587, 659, 784, 880, 1047].forEach((f, i) => this.tone(f, 0.2, 'triangle', 0.22, 0.25 + i * 0.08, null, B));
+        this.noiseHit(0.5, 2500, 0.35, 'bandpass', 0.75, 3, 600, B);
+        break;
+      default: this.itemUse();
+    }
+  }
 }

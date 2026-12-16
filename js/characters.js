@@ -233,6 +233,97 @@ export function poseRider(rider, s) {
   u.under.material.opacity = s.air ? 0.15 : 0.7;
   u.under.position.y = s.groundGap !== undefined ? -s.groundGap + 0.05 : 0.05;
   u.stripMat.emissiveIntensity = 1.6 + (s.boost ? 2 : 0) + Math.sin(t * 8) * 0.3;
+  applyEmote(rider, s.emote || null, t);
+}
+
+// 15. 결과 표정: 'cheer' = 두 팔 번쩍 들고 폴짝폴짝 · 'cry' = 고개 숙이고 눈물 뚝뚝
+export function applyEmote(rider, emote, t) {
+  const u = rider.userData;
+  if (!u.tears && emote === 'cry') {
+    const tm = new THREE.MeshStandardMaterial({ color: 0x7fd4ff, emissive: 0x2a8ad0, emissiveIntensity: 0.8, transparent: true, opacity: 0.9 });
+    u.tears = [-1, 1, -1, 1].map((s, i) => { const d = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), tm); d.scale.set(1, 1.5, 1); d.userData = { s, ph: i * 0.5 }; u.head.add(d); return d; });
+  }
+  if (u.tears) for (const d of u.tears) d.visible = emote === 'cry';
+  u.body.position.x = 0;
+  if (!emote) { u.head.rotation.x = 0; return; }
+  if (emote === 'cheer') {
+    const hop = Math.abs(Math.sin(t * 5.5));
+    u.body.position.y = hop * 0.55;
+    u.torso.rotation.x = 0.05;
+    u.armL.rotation.set(Math.PI - 0.15, 0, -0.35 - Math.sin(t * 11) * 0.15);
+    u.armR.rotation.set(Math.PI - 0.15, 0, 0.35 + Math.sin(t * 11) * 0.15);
+    u.legL.rotation.x = hop * 0.5; u.legR.rotation.x = hop * 0.5;
+    u.head.rotation.x = -0.25; u.head.rotation.z = Math.sin(t * 5.5) * 0.12;
+    u.tilt.rotation.z = Math.sin(t * 2.75) * 0.08;
+  } else if (emote === 'cry') {
+    const sob = Math.sin(t * 14) * 0.03;
+    u.body.position.y = -0.12 + sob;
+    u.torso.rotation.x = -0.45;
+    u.head.rotation.x = 0.55; u.head.rotation.z = Math.sin(t * 1.3) * 0.08;
+    u.armL.rotation.set(2.25, 0, 0.6 + sob * 3);   // 두 손으로 눈 비비기
+    u.armR.rotation.set(2.25, 0, -0.6 - sob * 3);
+    u.legL.rotation.x = 0.2; u.legR.rotation.x = 0.2;
+    u.tilt.rotation.z = 0;
+    for (const d of u.tears) {
+      const k = ((t * 0.9 + d.userData.ph) % 1);
+      d.position.set(d.userData.s * 0.17, 0.0 - k * 0.55, -0.36 + k * 0.05);
+      d.material.opacity = 0.95 * (1 - k);
+    }
+  }
+}
+
+// 15. 결과 무대: 등수대로 캐릭터를 세워 1등 쪽은 기뻐하고, 아래쪽은 운다 (결과 창 안의 작은 3D 화면)
+export function createResultStage(canvas) {
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (e) { return { set() {}, start() {}, stop() {} }; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(canvas.width, canvas.height, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xfff0e0, 0x403050, 1.3));
+  const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(3, 6, 6); scene.add(dl);
+  const cam = new THREE.PerspectiveCamera(30, canvas.width / canvas.height, 0.1, 100);
+  const floor = new THREE.Mesh(new THREE.CylinderGeometry(30, 30, 0.2, 40), new THREE.MeshStandardMaterial({ color: 0x2a2350, roughness: 0.9 }));
+  floor.position.y = -0.1; scene.add(floor);
+  let list = [], raf = 0, t0 = performance.now();
+  const group = new THREE.Group(); scene.add(group);
+  function label(text, color) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
+    g.fillStyle = 'rgba(10,8,28,0.8)'; g.fillRect(0, 0, 256, 64);
+    g.fillStyle = color; g.font = 'bold 30px "Jua", "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true })); s.scale.set(1.45, 0.36, 1); return s;
+  }
+  function frame() {
+    raf = requestAnimationFrame(frame);
+    const t = (performance.now() - t0) / 1000;
+    for (const it of list) {
+      poseRider(it.rider, { time: t + it.ph, lean: 0, pitch: 0, crouch: 0.1, wire: false, air: false, speed: 0, throttle: 0, boost: false, emote: it.emote });
+      it.rider.rotation.y = Math.PI + Math.sin(t * 0.8 + it.ph) * (it.emote === 'cheer' ? 0.25 : 0.08);
+    }
+    renderer.render(scene, cam);
+  }
+  return {
+    // items: [{ char, name, rank, emote }] (등수 순서)
+    set(items) {
+      for (const it of list) group.remove(it.rider), group.remove(it.tag);
+      list = [];
+      const n = Math.max(1, items.length), gap = 1.55;
+      items.forEach((it, i) => {
+        const rider = buildRider(it.char);
+        rider.userData.beam.visible = false; rider.userData.under.visible = false;
+        const x = (i - (n - 1) / 2) * gap;
+        rider.position.set(x, 0, 0); group.add(rider);
+        const medal = ['🥇', '🥈', '🥉'][i] || (i + 1) + '위';
+        const tag = label(`${medal} ${it.name}`, it.emote === 'cheer' ? '#ffe38a' : it.emote === 'cry' ? '#bfe8ff' : '#ffffff'); tag.position.set(x, 2.75, 0); group.add(tag);
+        list.push({ rider, tag, emote: it.emote, ph: i * 0.37 });
+      });
+      const w = n * gap + 0.6;
+      cam.position.set(0, 2.0, Math.max(4.6, w * 1.12)); cam.lookAt(0, 1.35, 0);
+    },
+    start() { if (!raf) { t0 = performance.now(); frame(); } },
+    stop() { if (raf) cancelAnimationFrame(raf); raf = 0; },
+  };
 }
 
 // 캐릭터 고르기 화면의 360° 미리보기 (드래그로 회전)

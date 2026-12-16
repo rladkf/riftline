@@ -1,8 +1,9 @@
 // 4. 인천 차이나타운 — 패루(문), 홍등, 가게, 하늘을 나는 용, 굴러오는 공갈빵, 중국어 퀴즈(한어병음 표시 + 음성)
 import * as THREE from 'three';
-import { makeTextSprite } from './world.js';
-import { CT_ZONE, BUN_LANES } from './extras.js';
-import { DECK_Y } from './course.js';
+import { makeTextSprite } from './world.js?v=5';
+import { CT_ZONES, BUN_LANES } from './extras.js?v=5';
+import { MERCHANT_KINDS, drawPortrait, buildMerchant, animateMerchant, buildChineseDecor } from './chinatown-plus.js?v=5';
+import { DECK_Y } from './course.js?v=5';
 
 // py: 화면에 보여 줄 한어병음 · hz: 음성으로 읽을 때만 쓰는 글자(화면에는 안 나옴) · ko: 뜻
 export const PHRASES = [
@@ -31,13 +32,7 @@ export const PHRASES = [
   { py: 'Yī, èr, sān!', hz: '一、二、三！', ko: '하나, 둘, 셋!' },
   { py: 'Shì ma?', hz: '是吗？', ko: '정말요?' },
 ];
-const MERCHANTS = [
-  { face: '👨‍🍳', name: '왕 사장님', shop: '차이나타운 만두가게' },
-  { face: '👵', name: '리 할머니', shop: '공갈빵 가게' },
-  { face: '🧑‍🍳', name: '천 셰프', shop: '짜장면 원조집' },
-  { face: '👲', name: '장 아저씨', shop: '탕후루 가게' },
-  { face: '🐉', name: '용춤 공연단', shop: '차이나타운 광장' },
-];
+const MERCHANTS = MERCHANT_KINDS;
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const FONT = 'bold 64px "Jua", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
 
@@ -56,6 +51,11 @@ export class Chinatown {
     this.scene = scene; this.sfx = sfx;
     this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group);
     this.buildDecor();
+    this.extra = buildChineseDecor(this.group);
+    // 7. 퀴즈 상인: 얼굴 그림(캔버스) + 3D 캐릭터
+    this.portraits = MERCHANTS.map((m) => drawPortrait(m));
+    this.npcs = MERCHANTS.map((m) => { const g = buildMerchant(m); g.visible = false; scene.add(g); return g; });
+    this.npc = null; this.npcBubble = null; this.npcT = 0;
     this.bunGroup = new THREE.Group(); this.bunGroup.visible = false; scene.add(this.bunGroup);
     this.buns = []; this.bunsOn = false; this.buildBuns();
     this.quiz = { open: false, enabled: false, cd: 3, count: 0, max: 5, t: 0, limit: 10, phrase: null, opts: [], answered: false, token: 0 };
@@ -174,7 +174,9 @@ export class Chinatown {
       });
       this.dragon[0].lookAt(this.dragon[1].position.x, this.dragon[0].position.y, this.dragon[1].position.z + 10);
       this.dragon[0].rotation.y += Math.PI;
+      this.extra.update(t, dt);
     }
+    if (this.npc && this.npc.visible) { this.npcT += dt; this.npc.scale.setScalar(Math.min(1, 0.05 + this.npcT * 4) * (this.npcScale || 1)); animateMerchant(this.npc, this.npcT); }
     if (this.quiz.open && !this.quiz.answered && playing) {
       this.quiz.t -= dt;
       this.ui.timer.style.width = Math.max(0, this.quiz.t / this.quiz.limit) * 100 + '%';
@@ -225,27 +227,47 @@ export class Chinatown {
     q.enabled = enabled; q.cd = 3.5; q.count = 0; q.max = endless ? Infinity : 5; q.cooldown = endless ? 15 : 11;
     this.closeQuiz(true);
   }
-  inZone(p) { return p.x > CT_ZONE.x0 && p.x < CT_ZONE.x1 && p.z > CT_ZONE.z0 && p.z < CT_ZONE.z1; }
+  inZone(p) { return CT_ZONES.some((Z) => p.x > Z.x0 && p.x < Z.x1 && p.z > Z.z0 && p.z < Z.z1); }
 
-  // 차이나타운 거리(서쪽 부두) 위를 달리고 있으면 가끔 상인이 말을 건다
+  // 차이나타운 거리·광장·산책로·방파제 위를 달리고 있으면 가끔 상인이 말을 건다
   tryTrigger(dt, player) {
     const q = this.quiz;
     if (!q.enabled || q.open || q.count >= q.max) return false;
     if (!this.inZone(player.pos)) return false;
     if (q.cd > 0) { q.cd -= dt; return false; }
     if (player.state !== 'ride' || !player.grounded || player.wire || player.freeze > 0 || player.assist > 0 || Math.abs(player.pos.y - DECK_Y) > 0.6) return false;
-    this.openQuiz(); return true;
+    this.openQuiz(player); return true;
   }
 
-  openQuiz() {
+  // 7. 상인이 플레이어 앞에 실제로 나타나 마주 보고 말을 건다
+  showNpc(idx, player, phrase) {
+    this.hideNpc();
+    const g = this.npcs[idx]; if (!g || !player) return;
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+    // 퀴즈 창(화면 왼쪽 아래)에 가리지 않게 오른쪽 앞에 선다
+    const x = player.pos.x + fx * 6.2 + rx * 3.2, z = player.pos.z + fz * 6.2 + rz * 3.2;
+    g.position.set(x, player.pos.y, z);
+    g.rotation.y = Math.atan2(player.pos.x - x, player.pos.z - z) + Math.PI;
+    g.scale.setScalar(0.01); g.visible = true; this.npc = g; this.npcT = 0; this.npcScale = 1.35;
+    const b = makeTextSprite('💬 ' + phrase.py, { scale: 1.3, bg: 'rgba(255,250,235,0.95)', color: '#7a1010', font: FONT });
+    b.position.set(0, g.userData.kind === 'dragon' ? 3.9 : 3.2, 0); g.add(b); this.npcBubble = b;
+  }
+  hideNpc() {
+    if (this.npc) { this.npc.visible = false; if (this.npcBubble) { this.npc.remove(this.npcBubble); this.npcBubble.material.map.dispose(); } }
+    this.npc = null; this.npcBubble = null;
+  }
+
+  openQuiz(player) {
     const q = this.quiz;
     q.open = true; q.answered = false; q.t = q.limit; q.count++; q.token++;
     const ph = PHRASES[Math.floor(Math.random() * PHRASES.length)]; q.phrase = ph;
     const wrong = shuffle(PHRASES.filter((p) => p.ko !== ph.ko)).slice(0, 3).map((p) => p.ko);
     q.opts = shuffle([ph.ko, ...wrong]);
-    const m = MERCHANTS[Math.floor(Math.random() * MERCHANTS.length)];
+    const mi = Math.floor(Math.random() * MERCHANTS.length);
+    const m = MERCHANTS[mi];
     const u = this.ui;
-    u.face.textContent = m.face; u.who.textContent = m.name; u.shop.textContent = m.shop;
+    u.face.innerHTML = `<img src="${this.portraits[mi]}" alt="${m.name}">`; u.who.textContent = m.name; u.shop.textContent = m.shop;
+    this.showNpc(mi, player, ph);
     u.py.textContent = ph.py;
     u.opts.innerHTML = q.opts.map((o, i) => `<button data-i="${i}">${i + 1}. ${o}</button>`).join('');
     u.timer.style.width = '100%';
@@ -272,6 +294,7 @@ export class Chinatown {
 
   closeQuiz(silent = false) {
     this.quiz.open = false;
+    this.hideNpc();
     this.ui.box.classList.remove('show');
     if (silent && 'speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* 무시 */ } }
   }

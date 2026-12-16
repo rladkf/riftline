@@ -1,9 +1,9 @@
 // 플레이어: 제트보드 물리 + 진자 와이어 스윙 + 드리프트·니트로 + 아이템 효과 + 밀치기
 import * as THREE from 'three';
-import { STEP_UP } from './physics.js';
-import { WATER_Y, BOOSTS, DECK_Y, CATAPULT_TARGET } from './course.js';
-import { buildRider, poseRider, statsOf, getChar } from './characters.js';
-import { onSpeedChange } from './speed.js';
+import { STEP_UP } from './physics.js?v=5';
+import { WATER_Y, BOOSTS, DECK_Y, CATAPULT_TARGET } from './course.js?v=5';
+import { buildRider, poseRider, statsOf, getChar } from './characters.js?v=5';
+import { onSpeedChange } from './speed.js?v=5';
 
 export { buildRider, poseRider };
 
@@ -55,7 +55,7 @@ export class Player {
     this.nitro = 0; this.gauge = 0; this.items = []; this.shield = false; this.giant = 0; this.magnet = 0;
     this.slipT = 0; this.slipDir = 1; this.freeze = 0; this.hold = false; this.seaSkipCd = 0; this.rocket = 0; this.bumpCd = 0;
     this.drifting = false; this.driftDir = 0; this.driftT = 0; this.dj = false; this.landBoostPending = false; this.carry = 0;
-    this.gullT = 0; this.rescueT = 0; this.lastRelease = -10;
+    this.gullT = 0; this.rescueT = 0; this.lastRelease = -10; this.emote = null; this.emoteT = 0;
   }
   resetRace() { this.resetEffects(); this.nitro = this.st ? this.st.nitroStart : 0; this.falls = 0; this.events.length = 0; }
 
@@ -467,7 +467,7 @@ export class Player {
     this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 5);
     const targetCrouch = this.grounded ? Math.min(1, sp / 30) * 0.8 + (this.jumpBuf > 0 ? 0.3 : 0) + (this.drifting ? 0.3 : 0) : air ? 0.3 : 0;
     this.crouch += (targetCrouch - this.crouch) * Math.min(1, dt * 6);
-    poseRider(r, { time: this.time, lean: this.lean, pitch: this.pitch, crouch: this.crouch, wire: !!this.wire, air, speed: sp, throttle: this.throttle, boost: this.boost > 0 });
+    poseRider(r, { time: this.time + (this.emote ? (this.emoteT += dt) : 0), lean: this.lean, pitch: this.pitch, crouch: this.crouch, wire: !!this.wire, air, speed: sp, throttle: this.throttle, boost: this.boost > 0, emote: this.emote || null });
     const vis = r.visible;
     this.ice.visible = vis && this.freeze > 0;
     if (this.ice.visible) { this.ice.position.set(this.pos.x, this.pos.y + 1.35 * this.scaleNow, this.pos.z); this.ice.scale.setScalar(this.scaleNow); this.ice.rotation.y = this.yaw; }

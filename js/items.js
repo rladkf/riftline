@@ -1,6 +1,6 @@
 // 21. 아이템 — ❓무지개 아이템 상자, 바나나 껍질, 갈매기 택시
 import * as THREE from 'three';
-import { ITEM_SPOTS } from './extras.js';
+import { ITEM_SPOTS } from './extras.js?v=5';
 
 export const MAX_ITEMS = 5; // 아이템은 5개까지 모아 둘 수 있다
 
@@ -11,18 +11,31 @@ export const ITEM_DEFS = {
   dash: { icon: '💨', name: '대시', desc: '바라보는 쪽으로 순간 돌진!', tip: '짧은 틈을 건너거나 조금만 더 가야 할 때' },
   gull: { icon: '🕊️', name: '갈매기 택시', desc: '갈매기가 다음 관문까지 태워다 줘요', tip: '길을 잃었거나 많이 뒤처졌을 때' },
   banana: { icon: '🍌', name: '바나나 껍질', desc: '내 뒤에 떨어뜨려요. 밟은 상대는 미끄덩!', tip: '뒤에서 라이벌이 쫓아올 때' },
-  giant: { icon: '🍄', name: '거대화', desc: '7초 동안 몸이 2배! 부딪힌 상대를 날려 버리고 바나나도 무시해요', tip: '라이벌과 몸싸움할 때' },
+  giant: { icon: '💪', name: '거대화', desc: '7초 동안 몸이 2배! 부딪힌 상대를 날려 버리고 바나나도 무시해요', tip: '라이벌과 몸싸움할 때' },
   magnet: { icon: '🧲', name: '자석', desc: '7초 동안 25m 안의 ✨등불 조각을 끌어와요', tip: '조각이 높은 곳이나 물 위에 있을 때' },
   shield: { icon: '🛡️', name: '보호막', desc: '바다에 빠지면 한 번, 마지막으로 밟은 땅으로 구해 줘요', tip: '어려운 점프 바로 전에 미리 쓰기' },
   jjajang: { icon: '🍜', name: '짜장 파워', desc: '🏮차이나타운 전용! 니트로 1개 + 순간 부스터', tip: '차이나타운 맵에서만 나와요' },
 };
-const POOL = [['rocket', 14], ['jump', 12], ['dash', 14], ['gull', 7], ['banana', 14], ['giant', 9], ['magnet', 9], ['shield', 10], ['jjajang', 16]];
+// 2. 모드에 맞는 아이템 비율
+//  - 혼자 달리는 모드(스테이지·기록전·끝없는 파도): 남을 방해하는 🍌바나나는 안 나오고, 몸싸움용 💪거대화도 드물게
+//  - 여럿이 겨루는 모드(컴퓨터 대전·온라인·라이벌 단계): 방해 아이템도 나와요
+//  - 🧲자석은 ✨등불 조각이 있을 때만 · 🍜짜장 파워는 차이나타운에서만
+const SOLO_POOL = { rocket: 16, jump: 12, dash: 16, gull: 8, banana: 0, giant: 3, magnet: 12, shield: 15, jjajang: 16 };
+const RACE_POOL = { rocket: 14, jump: 9, dash: 12, gull: 7, banana: 14, giant: 10, magnet: 7, shield: 10, jjajang: 14 };
 
-// behind: 뒤처져 있으면 좋은 아이템이 더 잘 나온다 · chinatown: 짜장 파워는 차이나타운에서만
-export function rollItem(behind = false, chinatown = false) {
-  const pool = POOL
-    .filter(([id]) => id !== 'jjajang' || chinatown)
-    .map(([id, w]) => [id, behind && (id === 'gull' || id === 'rocket') ? w * 2.2 : w]);
+// o = { race, behind, leading, chinatown, shards }
+export function rollItem(o = {}) {
+  const base = o.race ? RACE_POOL : SOLO_POOL;
+  const pool = Object.entries(base)
+    .filter(([id, w]) => w > 0 && (id !== 'jjajang' || o.chinatown) && (id !== 'magnet' || o.shards))
+    .map(([id, w]) => {
+      let k = w;
+      if (o.behind && (id === 'gull' || id === 'rocket')) k *= 2.2;       // 뒤처지면 따라잡는 아이템
+      if (o.behind && id === 'banana') k *= 0.4;
+      if (o.leading && (id === 'banana' || id === 'shield')) k *= 1.6;   // 1등이면 지키는 아이템
+      if (o.leading && (id === 'gull' || id === 'rocket')) k *= 0.5;
+      return [id, k];
+    });
   const total = pool.reduce((a, p) => a + p[1], 0);
   let r = Math.random() * total;
   for (const [id, w] of pool) { r -= w; if (r <= 0) return id; }

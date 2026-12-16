@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import {
   STATIC, RINGS, TENTS, TENT_TOP, BOOSTS, DECK_Y, CHECKPOINTS, LIGHTHOUSE,
-} from './course.js';
-import { StaticBatcher } from './assets.js';
+} from './course.js?v=5';
+import { StaticBatcher } from './assets.js?v=5';
 
 export const SUN_DIR = new THREE.Vector3(-0.5, 0.16, -0.85).normalize();
 
@@ -366,7 +366,7 @@ export class World {
     const c = document.createElement('canvas'); c.width = W; c.height = Hh;
     const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, W, Hh); g.fillStyle = '#fff';
     const X = (x) => (x - R.x0) * sx, Z = (z) => (z - R.z0) * sz;
-    const shoreTags = new Set(['pier', 'quay', 'plaza', 'eastpier', 'npier', 'brkpad', 'islet', 'breakwater', 'land']);
+    const shoreTags = new Set(['pier', 'quay', 'plaza', 'eastpier', 'npier', 'brkpad', 'islet', 'breakwater', 'land', 'walk', 'quay2']);
     for (const col of this.col.list) {
       if (!shoreTags.has(col.tag)) continue;
       if (col.kind === 'cyl') { g.beginPath(); g.arc(X(col.cx), Z(col.cz), col.r * sx, 0, Math.PI * 2); g.fill(); continue; }
@@ -715,6 +715,15 @@ export class World {
         this.rope(top, hang, 0.07);
         if (hang.distanceTo(s) > 0.5) this.rope(hang, s, 0.12, this.mats.darkSteel);
         // 기둥이 필요한 고리
+        // 새 코스 고리: 바다에서 솟은 계류 기둥에 매단다
+        const NEW_POLE = { eastHop: [54, -108], outerHop: [104, -250], bridgeHop: [9, -388], nwHop: [-76, -526] };
+        if (NEW_POLE[r.id]) {
+          const [px, pz] = NEW_POLE[r.id];
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.55, s.y + 2, 8), this.mats.darkSteel);
+          pole.position.set(px, s.y / 2 - 1, pz); pole.castShadow = true; this.scene.add(pole);
+          this.col.addCyl({ x: px, z: pz, r: 0.55, top: s.y + 0.5, bottom: -3, tag: 'pole' });
+          this.rope(new THREE.Vector3(px, s.y, pz), s, 0.18, this.mats.darkSteel);
+        }
         if (['quayA', 'quayB', 'quayC', 'start', 'market1', 'market2', 'brk'].includes(r.id)) {
           const base = r.id === 'brk' ? -1 : DECK_Y;
           const poleX = r.id.startsWith('quay') ? s.x : s.x + (r.id === 'brk' ? 6 : (r.id === 'start' ? 8.5 : -10));
@@ -989,6 +998,7 @@ export class World {
     this.buoys = [];
     const r = rng(77);
     for (const [x, z] of spots) {
+      if (this.col.groundAt(x, z, 50).y > 0) continue; // 새 길 위에 놓인 부표는 빼기
       const g = new THREE.Group();
       const b = new THREE.Mesh(body, r() < 0.5 ? red : white); b.position.y = 0.3; g.add(b);
       const bd = new THREE.Mesh(band, b.material === red ? white : red); bd.position.y = 0.55; g.add(bd);

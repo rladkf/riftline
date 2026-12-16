@@ -275,3 +275,106 @@ body.touch .qz-py { font-size: 30px; }
   #center small { font-size: 16px; }
   .room-code { font-size: 44px; }
 }
+
+/* =====================================================================
+   v3 추가: 차이나타운 글씨 · 조각 카드 · 온라인 방 목록/채팅 · 조작법 창 · 결과 무대
+   ===================================================================== */
+.kw.white { color: #ffffff; }
+#courseSel { max-width: 190px; }
+
+/* 12. ✨ 등불 조각 카드 */
+#hud #shardBox { display: none; border-color: #ffd24a; background: rgba(40, 28, 0, .85); min-width: 200px; max-width: 250px; }
+#hud #shardBox.show { display: block; }
+#hud #shardBox.must { border-width: 3px; box-shadow: 0 0 18px rgba(255, 210, 74, .55); }
+#hud #shardBox.must.done { border-color: #7dffb0; box-shadow: 0 0 18px rgba(125, 255, 176, .6); }
+#hud #shardBox.bonus { border-color: #ffb35c; }
+#hud #shardBox .sb-head { font-family: var(--cute); font-size: 17px; color: #fff2a8; }
+#hud #shardBox .sb-head b { font-family: var(--bold); font-weight: 400; font-size: 22px; color: #ffe14a; margin-left: 4px; }
+#hud #shardBox .tag { font-size: 11px; background: #ff5a3a; color: #fff; border-radius: 8px; padding: 1px 6px; vertical-align: middle; }
+#hud #shardBox .sb-icons { font-size: 22px; letter-spacing: 2px; line-height: 1.2; margin: 2px 0; }
+#hud #shardBox .sb-icons .off { color: rgba(255,255,255,.35); font-size: 20px; }
+#hud #shardBox .sb-rule { font-size: 12.5px; line-height: 1.45; color: #ffeccc; font-weight: 400; }
+#hud #shardBox .sb-rule b { color: #ffd24a; }
+#hud #shardBox .sb-rule small { color: #d9cfae; font-size: 11.5px; }
+#hud #shardBox .sb-rule.good { color: #9fffc8; }
+#hud #shardBox.pop { animation: shardPop .5s ease-out; }
+@keyframes shardPop { 0% { transform: scale(1.18); box-shadow: 0 0 34px rgba(255, 226, 74, 1); } 100% { transform: none; } }
+body.touch #hud #shardBox { min-width: 0; max-width: 170px; padding: 4px 8px; }
+body.touch #hud #shardBox .sb-rule { display: none; }
+
+/* 15. 온라인 대전에서는 멈춤·다시 시작·나가기 버튼을 숨긴다 */
+body.online-race #hud #hbPause, body.online-race #hud #hbRestart, body.online-race #hud #hbExit { display: none; }
+body.online-race .tbtn[data-b="pause"] { visibility: hidden; }
+
+/* 15. 온라인 방 목록 · 대기실 */
+.ol-grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
+.ol-box { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 12px 14px; }
+.ol-box h4 { margin: 0 0 6px; font-family: var(--cute); font-weight: 400; font-size: 19px; color: #a8dcff; }
+.ol-box h4 small { font-size: 13px; color: #b9b2d6; }
+.ol-box .btn.primary { width: 100%; }
+.ol-box .row label { font-size: 14px; }
+#roomList { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; margin-bottom: 6px; }
+.room-empty { color: #cfc8ef; font-size: 14px; text-align: center; padding: 18px 6px; margin: 0; }
+.room-item { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; background: rgba(255,255,255,.07); border-radius: 12px; padding: 8px 10px; }
+.room-item .ri-main { display: flex; flex-direction: column; min-width: 0; }
+.room-item .ri-main b { font-family: var(--cute); font-weight: 400; font-size: 17px; color: #fff2b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-item .ri-main small { font-size: 12px; color: #cfc8ef; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-item .ri-n { font-family: var(--cute); font-size: 15px; }
+.room-item .rs { font-family: var(--cute); font-size: 12px; border-radius: 10px; padding: 2px 8px; white-space: nowrap; }
+.rs.wait { background: rgba(125,255,176,.2); color: #9fffc8; }
+.rs.racing { background: rgba(255,160,60,.25); color: #ffd09a; }
+.rs.full { background: rgba(255,90,90,.25); color: #ffb0b0; }
+.room-item .btn { width: auto; padding: 7px 12px; font-size: 14px; }
+.room-item .btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+#roomView { text-align: left; }
+.rv-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rv-name { font-family: var(--bold); font-size: 28px; color: #ffd24a; }
+.rv-opts { display: flex; gap: 10px; flex-wrap: wrap; }
+.rv-opts label { margin: 0; }
+#roomCode { color: #ffd24a; letter-spacing: 2px; }
+#roomPlayers { justify-content: flex-start; margin: 10px 0; }
+.chat { background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 8px; }
+#chatLog { height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding: 2px 4px; font-size: 14px; user-select: text; }
+#chatLog .cm b { font-family: var(--cute); font-weight: 400; color: #a8dcff; margin-right: 4px; }
+#chatLog .cm.me b { color: #ffd24a; }
+#chatLog .cm.sys { color: #b9b2d6; }
+.chat-in { display: flex; gap: 6px; margin-top: 6px; }
+.chat-in input { margin-top: 0; padding: 9px 12px; font-size: 15px; }
+.chat-in .btn { white-space: nowrap; }
+@media (max-width: 760px) { .ol-grid { grid-template-columns: 1fr; } .room-item { grid-template-columns: 1fr auto; } }
+
+/* 7. 중국어 퀴즈: 상인 얼굴 그림 */
+.qz-face { width: 78px; height: 78px; overflow: hidden; padding: 0; background: #ffe9b8; }
+.qz-face img { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.qz-name { font-size: 21px; }
+
+/* 13. 조작법 · 규칙 창: 항목별 카드 */
+.panel.side#helpPanel { width: min(600px, 94vw); }
+.help-sec { border-radius: 14px; padding: 8px 14px 10px; margin: 0 0 10px; background: rgba(255,255,255,.05); border-left: 5px solid #5ff6ff; }
+.help-sec h4 { margin: 2px 0 6px; font-family: var(--cute); font-weight: 400; font-size: 19px; color: #ffe2b8; }
+.help-sec ul { margin: 0; padding-left: 18px; line-height: 1.7; font-size: 14px; color: #efe9ff; }
+.help-sec ul li { margin: 2px 0; }
+.help-sec.keys-sec { border-color: #5ff6ff; }
+.help-sec.feat-sec { border-color: #ffd24a; }
+.help-sec.race-sec { border-color: #7dffb0; }
+.help-sec.shard-sec { border-color: #ffe14a; background: rgba(255, 210, 74, .08); }
+.help-sec.sea-sec { border-color: #4fb6ff; }
+.help-sec.ct-sec { border-color: #ff4a4a; background: rgba(200, 30, 40, .1); }
+.help-sec.star-sec { border-color: #ff8ad8; }
+.help-sec.item-sec { border-color: #ffb35c; }
+#helpPanel .ctl-grid, #helpPanel .item-guide { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+
+/* 15. 결과 무대 (상위권 만세 · 하위권 엉엉) */
+#resStage { display: none; width: 100%; max-width: 600px; height: auto; aspect-ratio: 640 / 230; margin: 4px auto 8px; border-radius: 16px; background: radial-gradient(ellipse at 50% 30%, #4a3a7a 0%, #1d1840 75%); }
+#resStage.show { display: block; }
+#result .panel { width: min(680px, 94vw); }
+.res-course { color: #9ffff3; font-family: var(--cute); }
+
+/* 7. 퀴즈 창은 왼쪽 아래로 — 오른쪽 앞에 선 상인 캐릭터가 보이게 */
+#quiz { left: 16px; bottom: 16px; transform: none; width: min(540px, 60vw); }
+body.touch #quiz { left: 8px; bottom: 8px; width: min(440px, 62vw); }
+html body #hud #itemPop { top: auto; bottom: 108px; transform: none; }
+html body #hud #itemPop.show { animation: ipSlide2 .25s ease-out; }
+@keyframes ipSlide2 { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+html body.touch #hud #itemPop { top: 42%; bottom: auto; }
