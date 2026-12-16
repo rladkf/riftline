@@ -1,6 +1,7 @@
 // 스테이지 1~60 — 6개 바다(챕터) × 10단계. 단계마다 루트·장애물·바나나·추격자·퀴즈가 달라진다
 import { DECK_Y } from './course.js';
 import { BARRICADE_POOL, BANANA_POOL } from './extras.js';
+import { speedFactor } from './speed.js';
 
 export const STAGE_COUNT = 60;
 
@@ -57,8 +58,6 @@ export const CHAPTERS = [
 export const MAPS = CHAPTERS.map((c, i) => ({ id: c.id, name: c.name, icon: c.icon, idx: i }));
 export function chapterIndexById(id) { const i = CHAPTERS.findIndex((c) => c.id === id); return i < 0 ? 0 : i; }
 
-// ✨ 등불 조각 자리. tier 1=길 위, 2=조금 돌아가야, 3=고리·꼬리를 써야
-// pos: 고정 위치 / monster: 두둥 몸 위 (척추 비율 s) / ring: 그 고리에 매달린 조각(와이어를 걸면 획득)
 export const SHARD_POOL = [
   { id: 'pierEnd', name: '출발 부두 끝', tier: 1, pos: [0, DECK_Y + 1.6, -44], extra: 2 },
   { id: 'plaza', name: '광장 한가운데', tier: 1, pos: [-6, DECK_Y + 1.6, -438], extra: 3 },
@@ -79,7 +78,6 @@ export const SHARD_POOL = [
   { id: 'airBreak', name: '방파제 고리', tier: 3, ring: 'brk', extra: 4, needs: ['brk'] },
 ];
 
-// 고장 낼 수 있는 고리 (등대 고리 light1은 완주에 필요해서 제외)
 const BREAKABLE = ['start', 'quayA', 'quayB', 'quayC', 'market1', 'market2', 'craneS', 'craneN', 'gap1', 'gap2', 'brk', 'light2'];
 const BASE_TIME = 45;
 
@@ -90,10 +88,10 @@ export function chapterOf(n) { return Math.min(CHAPTERS.length - 1, Math.floor((
 
 function monsterFor(f) { return { firstTail: 7 - 3 * f, tailEvery: 14.5 - 6.5 * f, firstDive: 48 - 22 * f, diveEvery: 74 - 32 * f }; }
 
-// 단계 n의 규칙
 export function makeStage(n) {
   n = Math.max(1, Math.min(STAGE_COUNT, n | 0));
   const f = (n - 1) / (STAGE_COUNT - 1);
+  const sf = speedFactor(); // 🏎 느리게 달리면 제한 시간도 그만큼 늘어난다
   const r = rng(n * 97 + 13);
   const ch = chapterOf(n); const C = CHAPTERS[ch];
   const local = ((n - 1) % 10) + 1; const inCh = (local - 1) / 9;
@@ -101,7 +99,6 @@ export function makeStage(n) {
   const ROUTES = ['classic', 'market', 'crane'];
   const route = n < 3 || local === 1 ? 'classic' : ROUTES[(n * 5 + ch) % 3];
 
-  // 등불 조각
   let shards = [];
   if (!rival) {
     const count = n <= 3 ? 0 : Math.min(7, 1 + Math.floor((n - 4) / 8));
@@ -115,7 +112,6 @@ export function makeStage(n) {
     ];
   }
 
-  // 고장 난 고리 (조각·루트에 필요한 고리는 남김)
   const needed = new Set(shards.flatMap((p) => p.needs || []));
   if (route === 'crane') needed.add('craneS');
   const brokenN = n < 14 ? 0 : Math.min(4, Math.floor((n - 6) / 12));
@@ -136,8 +132,8 @@ export function makeStage(n) {
     + (route === 'crane' ? 6 : route === 'market' ? 4 : 0) + (quiz ? 10 : 0);
   const slack = 3.2 - 1.9 * Math.pow(f, 0.8);
   const par = BASE_TIME + extra;
-  const timeLimit = rival ? 240 : Math.min(240, Math.round(par * slack));
-  const goal = Math.round(par * Math.max(1.15, slack * 0.55));
+  const timeLimit = rival ? 240 : Math.round(Math.min(240, par * slack) / sf);
+  const goal = Math.round(par * Math.max(1.15, slack * 0.55) / sf);
   const maxFalls = n <= 11 ? Infinity : n <= 23 ? 6 : n <= 35 ? 4 : n <= 47 ? 3 : n <= 55 ? 2 : n <= 59 ? 1 : 0;
 
   const rivalInfo = rival ? {
@@ -157,7 +153,6 @@ export function makeStage(n) {
   };
 }
 
-// 기록전·대전·온라인 (맵 선택 가능, 4분)
 export function freeRules(chIdx = 0, opts = {}) {
   const C = CHAPTERS[chIdx] || CHAPTERS[0];
   const r = rng(Date.now() % 100000);
@@ -170,7 +165,6 @@ export function freeRules(chIdx = 0, opts = {}) {
   };
 }
 
-// 🌊 끝없는 파도 (무한 모드)
 export function endlessRules(chIdx = 0) {
   const R = freeRules(chIdx, {});
   return Object.assign(R, {
@@ -201,5 +195,6 @@ export function describeStage(R) {
   if (R.buns) L.push('🥯 굴러오는 <b>공갈빵</b>을 피하세요!');
   L.push(R.maxFalls === Infinity ? '🌊 바다에 빠져도 다시 도전 가능 (배 위로 피하면 안전!)' : R.maxFalls === 0 ? '🌊 <b>바다에 한 번이라도 빠지면 실패!</b>' : `🌊 바다에 <b>${R.maxFalls}번</b>까지만 빠질 수 있어요`);
   L.push(`🦎 두둥: 꼬리 휘두르기 ${R.monster.tailEvery.toFixed(1)}초마다 · 첫 잠수 ${Math.round(R.monster.firstDive)}초`);
+  L.push(`🏎 지금 속도 단계 기준 제한 시간이에요 (메뉴 위 ‘속도’에서 바꿀 수 있어요)`);
   return L;
 }
