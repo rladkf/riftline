@@ -1,6 +1,6 @@
 // 온라인 기능 — Firebase Realtime Database (실시간 대전 · 전체 랭킹 · 기기 간 이어하기)
 // firebase-config.js가 비어 있으면 자동으로 꺼지고, 게임은 '이 기기'에서만 동작한다.
-import { FIREBASE_CONFIG } from './firebase-config.js?v=6';
+import { FIREBASE_CONFIG } from './firebase-config.js?v=7';
 
 const VER = '10.12.2';
 let D = null; let db = null;

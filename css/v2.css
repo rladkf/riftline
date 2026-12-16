@@ -425,3 +425,26 @@ body.touch #coursePreview canvas { width: 130px; }
 #mmLegend .lg-me { color: #ff6a3a; font-size: 11px; width: auto; }
 @media (max-width: 1100px) { #hud #mmLegend { width: 160px; } }
 body.touch #hud #mmLegend { display: none; }
+
+/* =====================================================================
+   글씨: 큰 제목만 두꺼운 글꼴, 나머지는 보통 두께로 (뚱뚱해서 안 보이는 것 방지)
+   ===================================================================== */
+:root { --ui: "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; }
+body, body * { font-family: var(--ui) !important; font-weight: 400 !important; }
+#hud, #hud *, #quiz, #quiz *, #coursePreview * { font-weight: 500 !important; }
+/* 큰 제목 (원래 글꼴 유지) */
+.logo, #timer, #speed, #center, #result .big, #charName, .rv-name, .room-code { font-family: "Black Han Sans", "Jua", "Malgun Gothic", sans-serif !important; font-weight: 400 !important; }
+.logo small, .panel h2, .panel h3, .pop-head h3, .sp-head h3, .card h3, #sbTitle, #resTitle, .qz-py, .ccard h4, .help-sec h4, .ol-box h4,
+#coursePreview .cpv-title, .tut-who, .chap h4 { font-family: "Jua", "Malgun Gothic", sans-serif !important; font-weight: 400 !important; }
+.qz-py { font-family: "Segoe UI", "Noto Sans", Arial, sans-serif !important; font-weight: 600 !important; }
+#center small { font-family: var(--ui) !important; font-weight: 500 !important; }
+/* 굵게 대신 색으로 강조 */
+b, strong { color: #ffe38a; }
+.btn.primary b, .tut-bubble b, .tut-bubble .hl { color: #e0480f; }
+.cstep b { color: #ffffff; }
+kbd { font-weight: 500 !important; }
+#hud .hc-title, #hud .inv-title { letter-spacing: 0; }
+/* 지도 끌어서 둘러보기 */
+#hud #minimap { pointer-events: auto; cursor: grab; touch-action: none; }
+#hud #minimap.dragging { cursor: grabbing; }
+#mmLegend .lg-s { background: #5ff6ff; color: #062a35; font-size: 8px; }

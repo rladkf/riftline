@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import {
   STATIC, RINGS, TENTS, TENT_TOP, BOOSTS, DECK_Y, CHECKPOINTS, LIGHTHOUSE,
-} from './course.js?v=6';
-import { StaticBatcher } from './assets.js?v=6';
+} from './course.js?v=7';
+import { StaticBatcher } from './assets.js?v=7';
 
 export const SUN_DIR = new THREE.Vector3(-0.5, 0.16, -0.85).normalize();
 
@@ -21,7 +21,7 @@ function canvasTex(w, h, draw, repeat = true) {
 }
 
 export function makeTextSprite(text, opts = {}) {
-  const font = opts.font || 'bold 64px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+  const font = opts.font || '500 64px "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
   const pad = 24;
   const c = document.createElement('canvas'); const g = c.getContext('2d');
   g.font = font; const w = Math.ceil(g.measureText(text).width) + pad * 2; const h = 100;

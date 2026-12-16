@@ -1,6 +1,6 @@
 // 거대 바다도마뱀 '두둥' — 절차적 메시 + 행동 스케줄 + 표면 질의
 import * as THREE from 'three';
-import { MONSTER_KEYS, MONSTER_TAIL_KEY } from './course.js?v=6';
+import { MONSTER_KEYS, MONSTER_TAIL_KEY } from './course.js?v=7';
 
 const N = 72;          // 척추 샘플 수
 const M = 18;          // 단면 분할 수

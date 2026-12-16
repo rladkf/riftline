@@ -118,6 +118,8 @@ export class Sfx {
   }
 
   // ---------- 효과음 ----------
+  // 꾹 눌러 높이 뛰는 중: 위로 솟는 소리
+  jumpHigh() { const B = this.itemBus || this.master; this.tone(300, 0.45, 'triangle', 0.22, 0, 1200, B); this.noiseHit(0.4, 900, 0.12, 'bandpass', 0, 1.5, 4000, B); }
   jump() { this.tone(320, 0.18, 'square', 0.06, 0, 640); this.noiseHit(0.15, 1800, 0.08, 'highpass'); }
   land(power) { this.noiseHit(0.18, 500, Math.min(0.35, 0.08 + power * 0.012)); }
   wire() { this.tone(1200, 0.12, 'sawtooth', 0.05, 0, 300); this.noiseHit(0.2, 3000, 0.12, 'bandpass', 0, 2, 800); }
@@ -130,7 +132,20 @@ export class Sfx {
   bounce() { this.tone(180, 0.35, 'sine', 0.2, 0, 520); }
   checkpoint() { [660, 880, 1320].forEach((f, i) => this.tone(f, 0.35, 'triangle', 0.14, i * 0.08)); }
   bell() { [392, 523, 784, 1046, 1568].forEach((f, i) => this.tone(f * (1 + i * 0.003), 2.6 - i * 0.3, 'sine', 0.12 / (i + 1) + 0.04, 0)); }
-  count(n) { this.tone(n > 0 ? 520 : 1040, n > 0 ? 0.18 : 0.5, 'square', 0.08); }
+  // 출발 카운트다운: 삐-(3·2·1) → 삐이익(GO) — 엔진 소리에 묻히지 않게 크게
+  count(n) {
+    const B = this.itemBus || this.master;
+    if (n > 0) {
+      this.tone(880, 0.45, 'triangle', 0.75, 0, null, B);
+      this.tone(880, 0.35, 'square', 0.3, 0, null, B);
+      this.tone(1760, 0.3, 'triangle', 0.3, 0, null, B);
+      this.tone(440, 0.4, 'sine', 0.35, 0, null, B);
+    } else {
+      [1320, 1660, 1980].forEach((f) => this.tone(f, 0.75, 'triangle', 0.3, 0, null, B));
+      this.tone(1320, 0.5, 'square', 0.14, 0, null, B);
+      this.noiseHit(0.35, 3000, 0.2, 'bandpass', 0, 1, 6000, B);
+    }
+  }
   finish() { [523, 659, 784, 1046, 784, 1046].forEach((f, i) => this.tone(f, 0.4, 'triangle', 0.13, i * 0.12)); }
   lap() { [659, 784, 988, 1319].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.12, i * 0.09)); }
   fail() { [440, 370, 311, 262].forEach((f, i) => this.tone(f, 0.4, 'triangle', 0.12, i * 0.18)); }
@@ -162,8 +177,8 @@ export class Sfx {
     const c = this.ctx, t = c.currentTime + delay, B = this.itemBus;
     const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2300 * pitch; f.Q.value = 1.6;
     const g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.5, t + 0.03); g.gain.setValueAtTime(0.42, t + 0.12);
-    g.gain.exponentialRampToValueAtTime(0.3, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    g.gain.exponentialRampToValueAtTime(0.36, t + 0.03); g.gain.setValueAtTime(0.3, t + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
     f.connect(g).connect(B);
     for (const [type, mul] of [['sawtooth', 1], ['square', 1.5]]) {
       const o = c.createOscillator(); o.type = type;

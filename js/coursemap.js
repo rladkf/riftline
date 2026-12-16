@@ -1,7 +1,7 @@
 // 🗺 코스 미리보기 지도 — 코스의 길과 관문 순서(①②③…)를 한눈에 보여 준다
 // 메뉴의 '코스 보기', 스테이지 설명, 온라인 대기실, 출발 카운트다운에서 함께 쓴다
-import { BOT_ROUTES, CHECKPOINTS, FINISH, START, RINGS, MONSTER_KEYS } from './course.js?v=6';
-import { getLayout, GATES } from './layouts.js?v=6';
+import { BOT_ROUTES, CHECKPOINTS, FINISH, START, RINGS, MONSTER_KEYS } from './course.js?v=7';
+import { getLayout, GATES } from './layouts.js?v=7';
 
 export const NUM = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
 const TAGS = new Set(['pier', 'ramp', 'quay', 'plaza', 'eastpier', 'npier', 'breakwater', 'brkpad', 'islet', 'land', 'boat', 'startpad', 'cranedeck', 'walk', 'quay2', 'tent']);
@@ -79,13 +79,13 @@ export function drawCourseMap(cv, opts) {
   for (const d of opts.shards || []) { const p = shardXZ(d); if (!p) continue; g.font = fs + 'px sans-serif'; g.fillText('✨', X(p[0]), Y(p[1])); }
   // 출발 · 등대
   const R = Math.max(8, Math.round(10 * s * 2));
-  g.font = `bold ${Math.max(10, R)}px "Jua", "Malgun Gothic", sans-serif`;
+  g.font = `500 ${Math.max(10, R)}px "Noto Sans KR", "Malgun Gothic", sans-serif`;
   g.fillStyle = '#5ff6ff'; g.beginPath(); g.arc(X(START.x), Y(START.z), R * 0.9, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#062a35'; g.fillText('출', X(START.x), Y(START.z) + 1);
   g.fillStyle = '#ff9f43'; g.beginPath(); g.arc(X(FINISH.center[0]), Y(FINISH.center[2]), R * 1.1, 0, Math.PI * 2); g.fill();
   g.font = `${Math.max(11, R * 1.2)}px sans-serif`; g.fillText('🗼', X(FINISH.center[0]), Y(FINISH.center[2]) + 1);
   // 관문 번호
-  g.font = `bold ${Math.max(10, R)}px "Jua", "Malgun Gothic", sans-serif`;
+  g.font = `500 ${Math.max(10, R)}px "Noto Sans KR", "Malgun Gothic", sans-serif`;
   gateList(opts.layout, opts.cps).forEach((q, i) => {
     const x = X(q.x), y = Y(q.z);
     g.fillStyle = '#16a35a'; g.strokeStyle = '#ffffff'; g.lineWidth = 2;
@@ -93,7 +93,7 @@ export function drawCourseMap(cv, opts) {
     g.fillStyle = '#ffffff'; g.fillText(String(i + 1), x, y + 1);
   });
   // 동서남북
-  g.font = `bold ${Math.max(10, Math.round(R * 0.95))}px "Jua", sans-serif`; g.fillStyle = 'rgba(255,255,255,0.9)';
+  g.font = `500 ${Math.max(10, Math.round(R * 0.95))}px "Noto Sans KR", "Malgun Gothic", sans-serif`; g.fillStyle = 'rgba(255,255,255,0.9)';
   g.fillText('북 ▲', W / 2, Math.max(9, R * 0.8));
 }
 

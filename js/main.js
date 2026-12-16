@@ -4,30 +4,30 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ColliderWorld } from './physics.js?v=6';
-import { KayKit } from './assets.js?v=6';
-import { World, waveHeight, makeTextSprite } from './world.js?v=6';
-import { Monster } from './monster.js?v=6';
-import { Player, PHYS, angDiff } from './player.js?v=6';
-import { Bot, BOT_PROFILES } from './bots.js?v=6';
-import { Particles } from './fx.js?v=6';
-import { Sfx } from './audio.js?v=6';
-import { Save } from './save.js?v=6';
-import { Net } from './net.js?v=6';
-import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js?v=6';
-import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js?v=6';
-import { ROUTE_GATES, BANANA_POOL, recKey, boardKey } from './extras.js?v=6';
-import { LAYOUTS, GATES, getLayout, randomLayoutId } from './layouts.js?v=6';
-import { isBad, BAD_MSG, cleanChat } from './filter.js?v=6';
-import { drawCourseMap, gateStepsHtml, NUM } from './coursemap.js?v=6';
-import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider, createResultStage } from './characters.js?v=6';
-import { Items, ITEM_DEFS, MAX_ITEMS, rollItem } from './items.js?v=6';
-import { Chaser } from './chaser.js?v=6';
-import { extendWorld } from './world-ext.js?v=6';
-import { Chinatown } from './chinatown.js?v=6';
-import { Tutorial } from './tutorial.js?v=6';
-import { setupTouch } from './touch.js?v=6';
-import { setupHudExtra } from './hud-extra.js?v=6';
+import { ColliderWorld } from './physics.js?v=7';
+import { KayKit } from './assets.js?v=7';
+import { World, waveHeight, makeTextSprite } from './world.js?v=7';
+import { Monster } from './monster.js?v=7';
+import { Player, PHYS, angDiff } from './player.js?v=7';
+import { Bot, BOT_PROFILES } from './bots.js?v=7';
+import { Particles } from './fx.js?v=7';
+import { Sfx } from './audio.js?v=7';
+import { Save } from './save.js?v=7';
+import { Net } from './net.js?v=7';
+import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js?v=7';
+import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js?v=7';
+import { ROUTE_GATES, BANANA_POOL, recKey, boardKey } from './extras.js?v=7';
+import { LAYOUTS, GATES, getLayout, randomLayoutId } from './layouts.js?v=7';
+import { isBad, BAD_MSG, cleanChat } from './filter.js?v=7';
+import { drawCourseMap, gateStepsHtml, NUM } from './coursemap.js?v=7';
+import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider, createResultStage } from './characters.js?v=7';
+import { Items, ITEM_DEFS, MAX_ITEMS, rollItem } from './items.js?v=7';
+import { Chaser } from './chaser.js?v=7';
+import { extendWorld } from './world-ext.js?v=7';
+import { Chinatown } from './chinatown.js?v=7';
+import { Tutorial } from './tutorial.js?v=7';
+import { setupTouch } from './touch.js?v=7';
+import { setupHudExtra } from './hud-extra.js?v=7';
 
 window.__riftlineBooted = true;
 PHYS.WIRE_RANGE = 50; // 3. 고리는 50m 안에서만 걸린다 (빵빵은 능력으로 65m)
@@ -109,7 +109,7 @@ async function boot() {
   try {
     setLoading(0.02, '글꼴과 서버를 준비하는 중…');
     const netP = Net.init();
-    if (document.fonts) await Promise.race([Promise.all([document.fonts.load('64px Jua'), document.fonts.load('64px "Black Han Sans"')]), wait(2500)]).catch(() => {});
+    if (document.fonts) await Promise.race([Promise.all([document.fonts.load('64px Jua'), document.fonts.load('64px "Black Han Sans"'), document.fonts.load('500 64px "Noto Sans KR"', '등대 옥상 관문 조각 아이템 출발 서쪽 동쪽 부두 다음 바위섬 방파제 인천 유람선'), document.fonts.load('400 16px "Noto Sans KR"', '가나다')]), wait(2500)]).catch(() => {});
     setLoading(0.05, 'KayKit 항구 마을을 짓는 중…');
     await kk.loadAll(World.modelList(), (p) => setLoading(0.05 + p * 0.75, `항구 마을을 짓는 중… ${Math.round(p * 100)}%`));
     if (kk.failed.length) console.warn('불러오지 못한 모델:', kk.failed);
@@ -259,7 +259,7 @@ function closePanels() {
 }
 
 function cleanupRace() {
-  world.setBroken([]); ext.setShards([]); ext.setBarricades([]); ext.setRouteGate(null); mmShapes = null;
+  world.setBroken([]); ext.setShards([]); ext.setBarricades([]); ext.setRouteGate(null); mmShapes = null; mmPan.x = 0; mmPan.z = 0;
   items.clear(); chaser.hide(); chinatown.closeQuiz(true); chinatown.setBuns(false); chinatown.resetQuiz(false);
   clearBots(); world.setRingTarget(null); world.setLanding(null);
   $('frost').classList.remove('show'); $('dangerVignette').style.opacity = 0;
@@ -519,7 +519,7 @@ function renderOnline() {
     $('roomMap').dataset.sig = sig;
     if (rc === 'random') {
       const g = $('roomMap').getContext('2d'); g.clearRect(0, 0, 200, 300); g.fillStyle = '#14506a'; g.fillRect(0, 0, 200, 300);
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '44px sans-serif'; g.fillText('🎲', 100, 130); g.font = '15px "Jua", sans-serif';
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '44px sans-serif'; g.fillText('🎲', 100, 130); g.font = '15px "Noto Sans KR", "Malgun Gothic", sans-serif';
       g.fillText('코스는 출발할 때', 100, 180); g.fillText('무작위로 정해져요!', 100, 202);
       $('roomSteps').innerHTML = '출발 카운트다운 동안 코스 지도가 나와요';
     } else {
@@ -1290,8 +1290,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.pointerType !== 'mouse') return;
   if (window.__lastTouch && performance.now() - window.__lastTouch < 800) return;
   sfx.init();
-  const racing = game.state === 'racing' && !game.paused;
-  if (e.button === 0 && racing && (currentTarget || player.wire)) { e.preventDefault(); wireDown('mouse'); return; }
+  // 마우스 클릭으로는 와이어를 걸지 않아요 (와이어는 E 키) — 드래그는 시점 돌리기
   if (e.button === 0 || e.button === 2) {
     orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
     try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* 무시 */ }
@@ -1304,7 +1303,6 @@ window.addEventListener('pointermove', (e) => {
 });
 window.addEventListener('pointerup', (e) => {
   if (orbit.drag && e.pointerId === orbit.drag.id) orbit.drag = null;
-  if (e.pointerType === 'mouse' && e.button === 0) wireUp('mouse');
 });
 canvas.addEventListener('wheel', (e) => {
   if (game.state === 'racing' || game.state === 'countdown') { e.preventDefault(); orbit.zoom = clamp(orbit.zoom * (1 + e.deltaY * 0.001), 0.6, 1.9); }
@@ -1339,7 +1337,7 @@ function tryAttach(fromPress) {
   if (currentTarget) player.attach(currentTarget);
   else if (fromPress) {
     if (farRing) hint(`🪢 고리가 너무 멀어요 (${Math.round(farDist)}m) — ${Math.round(player.wireRange)}m 안으로 가까이 가요!`, 2);
-    else hint('노란 고리가 화면에 보일 때 E (또는 클릭)!', 1.5);
+    else hint('노란 고리가 화면에 보일 때 E!', 1.5);
   }
 }
 function findTarget() {
@@ -1621,11 +1619,20 @@ function simStep(h) {
   const wasState = player.state;
   player.step(h, input, env);
   input.jumpPressed = false; input.nitroPressed = false;
-  // 점프 꾹: 누르고 있는 동안 위로 오르는 힘이 오래가서 최대 약 2배 높이
-  if (player.grounded) game.jumpHoldT = 0;
-  else if (input.jumpHeld && player.state === 'ride' && !player.wire && player.assist <= 0 && player.vel.y > 0 && game.jumpHoldT < 0.5) {
-    player.vel.y += 32 * 0.55 * h;
-    game.jumpHoldT += h;
+  // 점프 높이: 톡 누르면 낮게(약 2m), 꾹 누르고 있으면 훨씬 높이(약 7~8m) — 차이가 확실하게
+  if (player.grounded || player.state !== 'ride' || player.wire || player.assist > 0) { game.jumpHoldT = 0; game.jumpActive = false; }
+  else if (game.jumpActive && player.vel.y > 0) {
+    if (input.jumpHeld && game.jumpHoldT < 0.6) {
+      player.vel.y += 32 * 0.75 * h;   // 누르고 있는 동안 중력을 거의 이겨 내며 계속 솟아오름
+      game.jumpHoldT += h;
+      if (!game.jumpHighFx && game.jumpHoldT > 0.2) {
+        game.jumpHighFx = true; sfx.jumpHigh();
+        glowFx.burst(player.pos.x, player.pos.y + 0.3, player.pos.z, 26, [0x5ff6ff, 0xffffff, 0xffd24a], 7, 0.6, 0.35, 2);
+      }
+    } else {
+      if (game.jumpHoldT < 0.15) player.vel.y *= 0.62;   // 금방 떼면 낮은 점프
+      game.jumpActive = false;
+    }
   }
   if (wasState === 'ride' && player.state === 'ride') {
     const d = Math.hypot(player.pos.x - _prev.x, player.pos.z - _prev.z); if (d < 2) game.dist += d;
@@ -1650,11 +1657,11 @@ function handlePlayerEvents() {
   for (const e of player.events) {
     switch (e.type) {
       case 'jump':
-        sfx.jump(); game.jumpHoldT = 0;
-        if (!game.jumpTold) { game.jumpTold = true; hint(COARSE ? '💡 ⬆ 버튼을 꾹 누르면 더 높이 뛰어요!' : '💡 Space를 꾹 누르면 더 높이 뛰어요!', 2.6); }
+        sfx.jump(); game.jumpHoldT = 0; game.jumpActive = true; game.jumpHighFx = false;
+        if (!game.jumpTold) { game.jumpTold = true; hint(COARSE ? '💡 ⬆ 버튼을 톡 = 낮게, 꾹 = 아주 높이!' : '💡 Space 톡 = 낮게 · 꾹 누르고 있으면 아주 높이!', 2.8); }
         break;
       case 'superJump': break; // 소리는 아이템을 쓸 때 이미 남
-      case 'jump2': sfx.jump(); game.jumpHoldT = 0; glowFx.burst(player.pos.x, player.pos.y + 0.3, player.pos.z, 16, [0x9be7ff, 0xffffff], 5, 0.5, 0.3, 2); break;
+      case 'jump2': sfx.jump(); game.jumpHoldT = 0; game.jumpActive = true; game.jumpHighFx = false; glowFx.burst(player.pos.x, player.pos.y + 0.3, player.pos.z, 16, [0x9be7ff, 0xffffff], 5, 0.5, 0.3, 2); break;
       case 'land':
         sfx.land(e.impact);
         if (e.impact > 14) { game.shake = Math.min(1.2, e.impact * 0.03); splashFx.burst(player.pos.x, player.pos.y + 0.2, player.pos.z, 14, [0xd8cbb0, 0xffffff], 5, 0.6, 0.35, 6); }
@@ -1721,6 +1728,29 @@ const mm = $('minimap').getContext('2d');
 const MM_TAGS = new Set(['pier', 'ramp', 'quay', 'plaza', 'eastpier', 'npier', 'breakwater', 'brkpad', 'islet', 'land', 'boat', 'boatcabin', 'startpad', 'cranedeck', 'finish', 'tent', 'barricade', 'walk', 'quay2']);
 let mmShapes = null;
 const mmView = { x: 0, z: 0, init: false };
+// 오른쪽 위 지도: 마우스로 끌면 다른 곳을 둘러볼 수 있다 (손을 떼고 3초 뒤 내 위치로 돌아옴)
+const mmPan = { x: 0, z: 0, drag: null, idle: 99 };
+(function setupMinimapDrag() {
+  const cv = $('minimap'); const S = 0.6;
+  const scale = () => cv.width / (cv.getBoundingClientRect().width || cv.width);
+  cv.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    mmPan.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; mmPan.idle = 0;
+    try { cv.setPointerCapture(e.pointerId); } catch (er) { /* 무시 */ }
+    cv.classList.add('dragging');
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!mmPan.drag || e.pointerId !== mmPan.drag.id) return;
+    const k = scale() / S;
+    mmPan.x -= (e.clientX - mmPan.drag.x) * k; mmPan.z -= (e.clientY - mmPan.drag.y) * k;
+    mmPan.x = clamp(mmPan.x, -400, 400); mmPan.z = clamp(mmPan.z, -800, 800);
+    mmPan.drag.x = e.clientX; mmPan.drag.y = e.clientY; mmPan.idle = 0;
+  });
+  const end = (e) => { if (mmPan.drag && e.pointerId === mmPan.drag.id) { mmPan.drag = null; mmPan.idle = 0; cv.classList.remove('dragging'); } };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('dblclick', () => { mmPan.x = 0; mmPan.z = 0; });
+  cv.addEventListener('contextmenu', (e) => e.preventDefault());
+})();
 function mmLabel(g, text, x, y, color, on) {
   g.fillStyle = on ? 'rgba(120,10,20,0.92)' : 'rgba(15,12,35,0.8)';
   g.fillRect(x - 18, y - 9, 36, 18);
@@ -1745,7 +1775,9 @@ function drawMinimap() {
   const mx = (W / 2 - 24) / s, mz = (H / 2 - 24) / s;
   mmView.x = clamp(mmView.x, player.pos.x - mx, player.pos.x + mx);
   mmView.z = clamp(mmView.z, player.pos.z - mz, player.pos.z + mz);
-  const X = (x) => W / 2 + (x - mmView.x) * s, Y = (z) => H / 2 + (z - mmView.z) * s;
+  if (!mmPan.drag) { mmPan.idle += 1 / 60; if (mmPan.idle > 3) { mmPan.x *= 0.9; mmPan.z *= 0.9; if (Math.abs(mmPan.x) + Math.abs(mmPan.z) < 0.5) { mmPan.x = 0; mmPan.z = 0; } } }
+  const vx = mmView.x + mmPan.x, vz = mmView.z + mmPan.z;
+  const X = (x) => W / 2 + (x - vx) * s, Y = (z) => H / 2 + (z - vz) * s;
   g.clearRect(0, 0, W, H);
   for (const c of mmShapes) {
     let col = 'rgba(210,190,160,0.55)';
@@ -1767,8 +1799,10 @@ function drawMinimap() {
   g.font = '12px sans-serif';
   for (const sh of ext.shards) if (!sh.got) g.fillText('✨', X(sh.pos.x), Y(sh.pos.z));
   for (const b of items.boxes) if (b.active && b.base) { g.fillStyle = '#ff8ae8'; g.fillRect(X(b.base.x) - 2, Y(b.base.z) - 2, 4, 4); }
+  // 출발 지점 ('출')
+  g.font = '11px "Noto Sans KR", sans-serif';
+  { const sx = X(START.x), sy = Y(START.z); if (sx > -10 && sx < W + 10 && sy > -10 && sy < H + 10) { g.fillStyle = '#5ff6ff'; g.beginPath(); g.arc(sx, sy, 8, 0, Math.PI * 2); g.fill(); g.fillStyle = '#062a35'; g.fillText('출', sx, sy + 0.5); } }
   // 코스 관문 번호 (지나간 곳은 흐리게)
-  g.font = 'bold 11px sans-serif';
   game.cps.forEach((cp, i) => {
     if (i === game.nextCp && !shardTarget()) return;
     const q = cpCenter(i, _rk);
@@ -1799,7 +1833,8 @@ function drawMinimap() {
   g.save(); g.translate(X(player.pos.x), Y(player.pos.z)); g.rotate(-player.yaw);
   g.fillStyle = '#ffffff'; g.strokeStyle = '#ff6a3a'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(0, -8); g.lineTo(5.5, 6); g.lineTo(0, 3); g.lineTo(-5.5, 6); g.closePath(); g.fill(); g.stroke(); g.restore();
-  g.font = '12px "Jua", sans-serif';
+  g.font = '12px "Noto Sans KR", "Malgun Gothic", sans-serif';
+  if (Math.abs(mmPan.x) + Math.abs(mmPan.z) > 2) { g.fillStyle = 'rgba(15,12,35,0.85)'; g.fillRect(8, H - 44, W - 16, 18); g.fillStyle = '#ffe38a'; g.fillText('둘러보는 중 · 두 번 클릭하면 복귀', W / 2, H - 34); }
   const md = moveDir();
   const RED = '#ff4a4a', WHITE = '#ffffff';
   mmLabel(g, '북 ▲', W / 2, 12, md === 'N' ? RED : WHITE, md === 'N');

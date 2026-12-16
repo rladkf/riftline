@@ -290,7 +290,7 @@ export function createResultStage(canvas) {
   function label(text, color) {
     const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
     g.fillStyle = 'rgba(10,8,28,0.8)'; g.fillRect(0, 0, 256, 64);
-    g.fillStyle = color; g.font = 'bold 30px "Jua", "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34);
+    g.fillStyle = color; g.font = '500 30px "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true })); s.scale.set(1.45, 0.36, 1); return s;
   }

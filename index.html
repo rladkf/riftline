@@ -8,9 +8,9 @@
 <title>RIFTLINE 리프트라인 — 등대 수호대</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=6">
-<link rel="stylesheet" href="css/v2.css?v=6">
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&family=Noto+Sans+KR:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css?v=7">
+<link rel="stylesheet" href="css/v2.css?v=7">
 <script type="importmap">
 {
   "imports": {
@@ -219,10 +219,11 @@
     <div class="help-sec feat-sec">
       <h4>⭐ 기능</h4>
       <ul>
-        <li><kbd>Space</kbd>를 <b>꾹</b> 누르면 더 높이 점프해요.</li>
+        <li><kbd>Space</kbd>를 <b>톡</b> 누르면 낮게(약 2m), <b>꾹 누르고 있으면</b> 훨씬 높이(약 7~8m) 뛰어요. 캐릭터마다 점프 능력치에 따라 조금씩 달라요.</li>
         <li>아이템은 <b>5개</b>까지 모아요 — <kbd>F</kbd>로 고르고 <kbd>G</kbd>로 써요.</li>
         <li><kbd>Q</kbd> 드리프트로 게이지를 채우면 🔥니트로, <kbd>Tab</kbd>으로 2초 가속!</li>
-        <li>고리 와이어는 <b>50m 안</b>에서만 걸려요. 유령에게 얼면 <kbd>Space</kbd> 연타!</li>
+        <li>고리 와이어는 <kbd>E</kbd> 키로, <b>50m 안</b>에서만 걸려요. 유령에게 얼면 <kbd>Space</kbd> 연타!</li>
+        <li>오른쪽 위 지도는 마우스로 <b>끌어서</b> 다른 곳을 둘러볼 수 있어요 (두 번 클릭하면 내 위치로).</li>
         <li>게임 중 <kbd>H</kbd> 또는 ❔ 버튼으로 조작법을 다시 볼 수 있어요.</li>
       </ul>
     </div>
@@ -317,7 +318,7 @@
   </div>
   <div id="hudTR" class="hud-col">
     <canvas id="minimap" width="200" height="260"></canvas>
-    <div id="mmLegend"><span><i class="lg-g">1</i>관문 순서</span><span><i class="lg-o"></i>다음 목표</span><span>✨ 조각</span><span><i class="lg-me">▲</i>나</span></div>
+    <div id="mmLegend"><span><i class="lg-s">출</i>출발</span><span><i class="lg-g">1</i>관문 순서</span><span><i class="lg-o"></i>다음 목표</span><span>✨ 조각</span><span><i class="lg-me">▲</i>나</span></div>
     <div id="rankBox" class="hcard"></div>
   </div>
   <div id="hudBL">
@@ -329,7 +330,7 @@
   <div id="itemPop"><div class="ip-icon"></div><div class="ip-name"></div><div class="ip-desc"></div><div class="ip-key"></div></div>
   <div id="hint"></div>
   <div id="crosshair"></div>
-  <div id="lock"><span>E / 클릭</span></div>
+  <div id="lock"><span>E</span></div>
   <div id="center"></div>
 </section>
 
@@ -384,7 +385,7 @@
   </div>
 </section>
 
-<script type="module" src="js/main.js?v=6"></script>
+<script type="module" src="js/main.js?v=7"></script>
 <script>
   // 시작 전에 생긴 오류는 어느 파일 몇 번째 줄인지 함께 보여 준다
   window.addEventListener('error', function (e) {

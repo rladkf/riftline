@@ -1,17 +1,17 @@
 // 화면 위 가운데 '아이템 바'(아이템 5칸 + 니트로 + 드리프트) · 아이템 도감 · 게임 중 조작법(❔ / H)
-import { ITEM_DEFS, MAX_ITEMS } from './items.js?v=6';
+import { ITEM_DEFS, MAX_ITEMS } from './items.js?v=7';
 
 export const CONTROLS_HTML = '<div class="ctl-grid">'
   + '<div><kbd>W</kbd><kbd>↑</kbd><span>앞으로</span></div>'
   + '<div><kbd>S</kbd><kbd>↓</kbd><span>브레이크 · 멈춘 뒤 누르면 뒤로</span></div>'
   + '<div><kbd>A</kbd><kbd>D</kbd><span>방향 바꾸기 (←→도 돼요)</span></div>'
-  + '<div><kbd>Space</kbd><span>점프 · <b>꾹</b> 누르면 더 높이!</span></div>'
+  + '<div><kbd>Space</kbd><span>점프 · 톡=낮게, <b>꾹</b>=아주 높이!</span></div>'
   + '<div><kbd>Q</kbd>+방향<span>🌀 드리프트 → 🔥 니트로 충전</span></div>'
   + '<div><kbd>Tab</kbd><span>🔥 니트로: 2초 슈퍼 가속</span></div>'
   + '<div><kbd>F</kbd><span>🎁 쓸 아이템 고르기 (최대 5개 보관)</span></div>'
   + '<div><kbd>G</kbd><span>🎁 고른 아이템 쓰기 (칸을 클릭해도 돼요)</span></div>'
-  + '<div><kbd>E</kbd>/클릭<span>🪢 와이어 · 50m 안의 고리만 (톡=자동, 꾹=스윙)</span></div>'
-  + '<div>🖱 드래그<span>시점 360° 돌리기 · 휠 확대</span></div>'
+  + '<div><kbd>E</kbd><span>🪢 와이어 · 50m 안의 고리만 (톡=자동, 꾹=스윙)</span></div>'
+  + '<div>🖱 드래그<span>시점 360° 돌리기 · 휠 확대 · 지도 끌어서 둘러보기</span></div>'
   + '<div><kbd>Space</kbd> 연타<span>❄ 유령에게 잡혀 얼었을 때 얼음 깨기</span></div>'
   + '<div><kbd>R</kbd><span>체크포인트로 복귀</span></div>'
   + '<div><kbd>1</kbd>~<kbd>4</kbd><span>🏮 중국어 퀴즈 답 고르기</span></div>'

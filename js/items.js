@@ -1,6 +1,6 @@
 // 21. 아이템 — ❓무지개 아이템 상자, 바나나 껍질, 갈매기 택시
 import * as THREE from 'three';
-import { ITEM_SPOTS } from './extras.js?v=6';
+import { ITEM_SPOTS } from './extras.js?v=7';
 
 export const MAX_ITEMS = 5; // 아이템은 5개까지 모아 둘 수 있다
 
@@ -62,7 +62,7 @@ function makeLabelTex() {
   g.fillStyle = 'rgba(40, 10, 70, 0.85)';
   g.beginPath(); g.moveTo(20, 4); g.arcTo(252, 4, 252, 68, 30); g.arcTo(252, 68, 4, 68, 30); g.arcTo(4, 68, 4, 4, 30); g.arcTo(4, 4, 252, 4, 30); g.fill();
   g.strokeStyle = '#ffd24a'; g.lineWidth = 5; g.stroke();
-  g.fillStyle = '#fff2a8'; g.font = 'bold 40px "Jua", "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#fff2a8'; g.font = '500 40px "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🎁 아이템', 128, 38);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }

@@ -1,9 +1,9 @@
 // 4. 인천 차이나타운 — 패루(문), 홍등, 가게, 하늘을 나는 용, 굴러오는 공갈빵, 중국어 퀴즈(한어병음 표시 + 음성)
 import * as THREE from 'three';
-import { makeTextSprite } from './world.js?v=6';
-import { CT_ZONES, BUN_LANES } from './extras.js?v=6';
-import { MERCHANT_KINDS, drawPortrait, buildMerchant, animateMerchant, buildChineseDecor } from './chinatown-plus.js?v=6';
-import { DECK_Y } from './course.js?v=6';
+import { makeTextSprite } from './world.js?v=7';
+import { CT_ZONES, BUN_LANES } from './extras.js?v=7';
+import { MERCHANT_KINDS, drawPortrait, buildMerchant, animateMerchant, buildChineseDecor } from './chinatown-plus.js?v=7';
+import { DECK_Y } from './course.js?v=7';
 
 // py: 화면에 보여 줄 한어병음 · hz: 음성으로 읽을 때만 쓰는 글자(화면에는 안 나옴) · ko: 뜻
 export const PHRASES = [
@@ -34,7 +34,7 @@ export const PHRASES = [
 ];
 const MERCHANTS = MERCHANT_KINDS;
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const FONT = 'bold 64px "Jua", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+const FONT = '500 64px "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
 
 function signTex(lines, w = 512, h = 128, bg = '#b3141f', fg = '#ffe39a') {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');

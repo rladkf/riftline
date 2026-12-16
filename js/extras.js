@@ -1,5 +1,5 @@
 // v2 추가 코스 데이터: 루트 관문, 정박한 배, 아이템 상자, 바나나, 바리케이드, 차이나타운 구역
-import { DECK_Y } from './course.js?v=6';
+import { DECK_Y } from './course.js?v=7';
 
 // 단계마다 꼭 지나야 하는 '루트 관문' (등비늘 관문과 시장 간판 사이에 들어간다)
 export const ROUTE_GATES = {
