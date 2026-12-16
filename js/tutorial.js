@@ -82,6 +82,7 @@ export class Tutorial {
   open(fromClick = true) {
     this.i = 0; this.isOpen = true;
     this.el.root.classList.add('show');
+    this.el.root.style.zIndex = '9999';
     if (fromClick) { this.sfx.init(); this.sfx.startMusic(); } else this.pendingMusic = true;
     this.render();
   }
