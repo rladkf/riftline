@@ -1,4 +1,4 @@
-// 24. 먹구름 유령 — 플레이어가 지나간 길을 그대로 따라오며 점점 빨라진다
+// 24. 먹구름 유령 — 나타났다 사라졌다 하는 '물결'처럼 쫓아온다 (잠깐 쫓고 → 쉬고 → 다시)
 import * as THREE from 'three';
 import { speedFactor } from './speed.js';
 
@@ -22,34 +22,51 @@ export class Chaser {
     this.p = new THREE.Vector3(); this.trail = []; this.idx = 0;
     this.enabled = false; this.active = false; this.gap = Infinity; this.cool = 0;
     this._v = new THREE.Vector3(); this.t = 0;
-    this.speed0 = 14; this.speed = 14; this.accel = 0.1; this.max = 25; this.timer = 6;
+    this.speed0 = 14; this.speed = 14; this.accel = 0.1; this.max = 25;
+    this.timer = 12; this.life = 0; this.chaseLen = 18; this.rest = 40; this.soonTold = false;
   }
 
-  // 🏎 속도 단계에 맞춰 유령 속도도 함께 조절한다
+  // o: { speed, accel, max, delay(처음 나타나기까지), chase(쫓는 시간), rest(쉬는 시간) }
   reset(enabled, o = {}) {
     const f = speedFactor();
     this.enabled = !!enabled; this.active = false; this.g.visible = false;
     this.trail.length = 0; this.idx = 0;
-    this.timer = o.delay !== undefined ? o.delay : 6;
+    this.timer = o.delay !== undefined ? o.delay : 12;
+    this.chaseLen = o.chase !== undefined ? o.chase : 18;
+    this.rest = o.rest !== undefined ? o.rest : 40;
     this.speed0 = (o.speed || 14) * f; this.speed = this.speed0;
     this.accel = (o.accel || 0.1) * f; this.max = (o.max || 25) * f;
-    this.cool = 0; this.gap = Infinity;
+    this.cool = 0; this.gap = Infinity; this.life = 0; this.soonTold = false;
   }
 
   record(pos) {
     const last = this.trail[this.trail.length - 1];
     if (!last || (last.x - pos.x) ** 2 + (last.z - pos.z) ** 2 + (last.y - pos.y - 1.6) ** 2 > 1.0) this.trail.push(new THREE.Vector3(pos.x, pos.y + 1.6, pos.z));
-    if (this.trail.length > 5000 && this.idx > 1500) { this.trail.splice(0, this.idx - 200); this.idx = 200; }
+    if (!this.active && this.trail.length > 3000) { this.trail.splice(0, this.trail.length - 600); this.idx = 0; }
+    if (this.active && this.trail.length > 5000 && this.idx > 1500) { this.trail.splice(0, this.idx - 200); this.idx = 200; }
+  }
+
+  placeBehind(back) {
+    let i = this.trail.length - 1; let acc = 0;
+    while (i > 0 && acc < back) { acc += this.trail[i].distanceTo(this.trail[i - 1]); i--; }
+    this.idx = Math.max(0, i);
+    if (this.trail.length) this.p.copy(this.trail[this.idx]);
+    this.p.y += 3;
   }
 
   relocate(pos, yaw, back = 38) {
     this.trail.length = 0; this.idx = 0;
-    this.p.set(pos.x + Math.sin(yaw) * back, pos.y + 5, pos.z + Math.cos(yaw) * back);
     this.trail.push(new THREE.Vector3(pos.x, pos.y + 1.6, pos.z));
+    if (this.active) this.p.set(pos.x + Math.sin(yaw) * back, pos.y + 5, pos.z + Math.cos(yaw) * back);
     this.speed = Math.max(this.speed0, this.speed * 0.8);
   }
 
-  // 반환: 'appear' | 'caught' | null
+  vanish() {
+    this.active = false; this.g.visible = false; this.gap = Infinity;
+    this.timer = this.rest; this.soonTold = false;
+  }
+
+  // 반환: 'appear' | 'soon' | 'vanish' | 'caught' | null
   update(dt, player, playing) {
     if (!this.enabled) return null;
     this.t += dt;
@@ -57,13 +74,20 @@ export class Chaser {
     if (this.cool > 0) this.cool -= dt;
     if (!this.active) {
       if (playing) this.timer -= dt;
-      if (this.timer <= 0 && this.trail.length > 1) {
-        this.active = true; this.p.copy(this.trail[0]); this.p.y += 4; this.idx = 0; this.g.visible = true;
+      if (!this.soonTold && this.timer < 3 && this.timer > 0) { this.soonTold = true; return 'soon'; }
+      if (this.timer <= 0 && this.trail.length > 10 && player.state === 'ride') {
+        this.active = true; this.life = this.chaseLen; this.speed = this.speed0;
+        this.placeBehind(45);
+        this.g.visible = true;
         return 'appear';
       }
       return null;
     }
-    if (playing) this.speed = Math.min(this.max, this.speed + this.accel * dt);
+    if (playing) {
+      this.life -= dt;
+      if (this.life <= 0) { this.vanish(); return 'vanish'; }
+      this.speed = Math.min(this.max, this.speed + this.accel * dt);
+    }
     let move = playing ? this.speed * dt : 0;
     while (move > 0 && this.idx < this.trail.length) {
       const tgt = this.trail[this.idx]; const d = this.p.distanceTo(tgt);
@@ -77,18 +101,11 @@ export class Chaser {
     this.g.scale.setScalar(1 + 0.06 * Math.sin(this.t * 6));
     for (const pf of this.puffs) pf.m.position.y = pf.y + Math.sin(this.t * 3 + pf.ph) * 0.15;
     if (playing && this.gap < 2.6 && this.cool <= 0 && player.state === 'ride') {
-      this.cool = 5; this.knockBack(38);
+      this.cool = 3;
+      this.vanish();
       return 'caught';
     }
     return null;
-  }
-
-  knockBack(dist) {
-    if (!this.trail.length) return;
-    let acc = 0; let i = Math.min(this.idx, this.trail.length - 1);
-    while (i > 0 && acc < dist) { acc += this.trail[i].distanceTo(this.trail[i - 1]); i--; }
-    this.idx = i; this.p.copy(this.trail[i]);
-    this.speed = Math.max(this.speed0, this.speed * 0.85);
   }
 
   hide() { this.g.visible = false; this.active = false; this.enabled = false; }
