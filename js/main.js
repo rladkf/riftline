@@ -135,7 +135,7 @@ async function boot() {
     await wait(100);
     const cur = Save.current();
     if (cur) enterMenu(cur); else enterLogin();
-    if (!Save.tutorialSeen()) tutorial.open(false);
+   
     last = performance.now();
     requestAnimationFrame(loop);
   } catch (e) { showError(e); }
@@ -331,6 +331,9 @@ $('btnCharPick').addEventListener('click', () => {
   player.setCharacter(game.charId); player.rider.visible = false;
   $('myCharBadge').textContent = getChar(game.charId).emoji;
   renderCharGrid(); selectChar(game.charId);
+  closePanels();
+  const badge = $('myCharBadge'); badge.classList.remove('bump'); void badge.offsetWidth; badge.classList.add('bump');
+});
 });
 
 // ---------- 20. 랭킹 TOP 20 ----------
