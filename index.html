@@ -9,7 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=3">
+<link rel="stylesheet" href="css/v2.css?v=3">
 <script type="importmap">
 {
   "imports": {
@@ -31,24 +32,6 @@
   <div class="logo">RIFTLINE<small>리프트라인</small></div>
   <div class="bar"><i id="loadbar"></i></div>
   <p id="loadtext">항구로 가는 중…</p>
-</section>
-
-<!-- 튜토리얼 (이야기) -->
-<section id="tutorial" class="screen">
-  <div class="tut-box">
-    <div class="tut-scene" id="tutScene"><span class="tut-step" id="tutStep">1 / 1</span><div class="tut-art" id="tutArt">🌅</div></div>
-    <div class="tut-talk">
-      <div class="tut-face" id="tutFace">🧒</div>
-      <div class="tut-bubble"><div class="tut-who" id="tutWho">루피</div><div id="tutText"></div></div>
-    </div>
-    <div class="tut-tip" id="tutTip"></div>
-    <div class="tut-nav">
-      <button class="btn ghost" id="tutSkip">건너뛰기</button>
-      <button class="btn" id="tutPrev">◀ 이전</button>
-      <div class="tut-dots" id="tutDots"></div>
-      <button class="btn primary tut-next" id="tutNext">다음 ▶</button>
-    </div>
-  </div>
 </section>
 
 <!-- 로그인 -->
@@ -95,7 +78,7 @@
       </div>
       <div class="card endless" id="cardEndless">
         <h3>🌊 끝없는 파도</h3>
-        <p>끝이 없는 무한 질주! 바퀴를 돌수록 더 빨라져요. 원할 때 <kbd>Esc</kbd>로 끝내요.</p>
+        <p>끝이 없는 무한 질주! 바퀴를 돌수록 빨라져요. 원할 때 <kbd>Esc</kbd>로 끝내요.</p>
         <button class="btn primary" id="btnEndless">무한 질주 시작</button>
       </div>
       <div class="card" id="cardVs">
@@ -125,22 +108,22 @@
 
   <!-- 스테이지 선택 -->
   <div class="panel stagepanel" id="stagePanel">
-    <div class="sp-head"><h3>🗺 스테이지 도전</h3><span id="stageTotal"></span><button class="btn ghost" data-close>닫기 (Esc)</button></div>
+    <div class="sp-head"><h3>🗺 스테이지 도전</h3><span id="stageTotal"></span><button class="btn ghost" data-close>닫기 ✕</button></div>
     <div class="sp-body">
       <div id="stageGrid"></div>
       <div id="stageBrief">
         <div class="sb-chapter" id="sbChapter"></div>
         <h2 id="sbTitle"></h2>
         <div class="sb-stars" id="sbStars"></div>
-        <ul id="sbRules"></ul>
         <button class="btn primary big" id="btnStageGo">출발! (Enter)</button>
+        <ul id="sbRules"></ul>
       </div>
     </div>
   </div>
 
   <!-- 랭킹 -->
   <div class="panel center-pop" id="rankPanel">
-    <div class="pop-head"><h3>🏆 랭킹</h3><button class="btn ghost" data-close>닫기</button></div>
+    <div class="pop-head"><h3>🏆 랭킹</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
     <div class="tabs">
       <button class="btn tab on" id="rankTabTime">⏱ 맵별 기록 TOP 20</button>
       <button class="btn tab" id="rankTabEndless">🌊 끝없는 파도 TOP 20</button>
@@ -154,24 +137,24 @@
 
   <!-- 캐릭터 -->
   <div class="panel center-pop" id="charPanel">
-    <div class="pop-head"><h3>🧸 캐릭터 고르기</h3><button class="btn ghost" data-close>닫기</button></div>
+    <div class="pop-head"><h3>🧸 캐릭터 고르기</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
     <div class="char-body">
       <div id="charGrid"></div>
       <div class="char-info">
-        <canvas id="charPreview" width="480" height="480" title="드래그하면 360도로 돌려 볼 수 있어요"></canvas>
+        <canvas id="charPreview" width="400" height="400" title="드래그하면 360도로 돌려 볼 수 있어요"></canvas>
         <p class="tiny">↔ 드래그해서 360도로 돌려 보세요</p>
         <h2 id="charName"></h2>
         <p id="charDesc" class="tiny"></p>
+        <button class="btn primary big" id="btnCharPick">이 캐릭터로 할래요!</button>
         <div class="stats" id="charStats"></div>
         <div id="charAbility"></div>
-        <button class="btn primary big" id="btnCharPick">이 캐릭터로 할래요!</button>
       </div>
     </div>
   </div>
 
   <!-- 온라인 -->
   <div class="panel center-pop" id="onlinePanel">
-    <div class="pop-head"><h3>🌐 온라인 대전</h3><button class="btn ghost" data-close>닫기</button></div>
+    <div class="pop-head"><h3>🌐 온라인 대전</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
     <div id="onlineOff" class="tiny"></div>
     <div id="onlineLobby">
       <p>친구들과 <b class="kw">같은 방 번호</b>로 들어오면 같은 맵에서 함께 달려요. 서로 부딪히면 밀려나요!</p>
@@ -198,18 +181,18 @@
 
   <!-- 조작법 -->
   <div class="panel side" id="helpPanel">
-    <h3>🎮 조작법</h3>
+    <div class="pop-head"><h3>🎮 조작법 · 규칙</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
     <ul class="keys">
       <li><kbd>W</kbd>/<kbd>↑</kbd> 앞으로 · <kbd>S</kbd>/<kbd>↓</kbd> 브레이크, 멈춘 뒤 누르면 <b>뒤로 가기</b></li>
       <li><kbd>A</kbd>/<kbd>D</kbd> 또는 <kbd>←</kbd>/<kbd>→</kbd> 방향 전환 (멈춰서도 제자리 회전)</li>
       <li><kbd>Space</kbd> 점프 (토토는 공중에서 한 번 더!)</li>
       <li><kbd>Q</kbd>를 누른 채 방향키 <b>드리프트</b> → 게이지가 차면 🔥니트로 1개 · <kbd>F</kbd> 니트로 쓰기</li>
       <li><kbd>C</kbd> 아이템 쓰기 (❓상자를 먹으면 생겨요)</li>
-      <li><kbd>E</kbd> 또는 <kbd>클릭</kbd> 와이어 — <b>톡</b> 누르면 자동으로 착지, <b>꾹</b> 누르면 직접 스윙(<kbd>A</kbd>/<kbd>D</kbd> 방향 바꾸기, <kbd>W</kbd> 흔들기), 떼면 발사!</li>
+      <li><kbd>E</kbd> 또는 <kbd>클릭</kbd> 와이어 — <b>톡</b> 누르면 자동 착지, <b>꾹</b> 누르면 직접 스윙(<kbd>A</kbd>/<kbd>D</kbd> 방향, <kbd>W</kbd> 흔들기), 떼면 발사!</li>
       <li><b>마우스 드래그</b>(오른쪽 버튼, 또는 고리가 없을 때 왼쪽) 시점 360° 회전 · <b>휠</b> 확대/축소</li>
       <li><kbd>Enter</kbd> 일시정지 · <kbd>Esc</kbd> 끝내기 · <kbd>R</kbd> 체크포인트로 복귀 · <kbd>M</kbd> 소리 · <kbd>1</kbd>~<kbd>4</kbd> 중국어 퀴즈 답</li>
       <li>📱 <b>모바일</b>: 왼쪽 조이스틱으로 이동, 오른쪽 버튼으로 점프·와이어·드리프트·니트로·아이템, 화면 오른쪽을 끌면 시점 회전</li>
-      <li>🧭 <b>나침반</b>(화면 위 가운데): 화면이 보는 방향 · 🎯다음 목표 · 🗼등대 · ✨가까운 등불 조각 방향을 알려 줘요</li>
+      <li>🧭 <b>나침반</b>(화면 위 가운데): 화면이 보는 방향 · 🎯다음 목표 · 🗼등대 · ✨가까운 등불 조각 방향</li>
     </ul>
     <p class="tiny">💡 Shift는 Windows ‘고정 키’ 창을, Ctrl+W는 브라우저 탭 닫기를 일으켜서 쓰지 않아요.</p>
     <h3>✨ 규칙</h3>
@@ -223,7 +206,24 @@
       <li>별 ★ 클리어 · ★★ 목표 시간 안 · ★★★ 목표 시간 안 + 한 번도 안 빠짐</li>
     </ul>
     <p class="tiny">3D 마을 에셋: KayKit Medieval Hexagon Pack — Kay Lousberg (CC0) · 괴수·캐릭터·음악·효과음은 코드로 생성</p>
-    <button class="btn" data-close>닫기</button>
+  </div>
+</section>
+
+<!-- 튜토리얼 (버튼을 눌렀을 때만 열림, 항상 맨 앞) -->
+<section id="tutorial" class="screen">
+  <div class="tut-box">
+    <div class="tut-scene" id="tutScene"><span class="tut-step" id="tutStep">1 / 1</span><div class="tut-art" id="tutArt">🌅</div></div>
+    <div class="tut-talk">
+      <div class="tut-face" id="tutFace">🧒</div>
+      <div class="tut-bubble"><div class="tut-who" id="tutWho">루피</div><div id="tutText"></div></div>
+    </div>
+    <div class="tut-tip" id="tutTip"></div>
+    <div class="tut-nav">
+      <button class="btn ghost" id="tutSkip">닫기 ✕</button>
+      <button class="btn" id="tutPrev">◀ 이전</button>
+      <div class="tut-dots" id="tutDots"></div>
+      <button class="btn primary tut-next" id="tutNext">다음 ▶</button>
+    </div>
   </div>
 </section>
 
@@ -288,14 +288,14 @@
     <h2 id="resTitle">완주!</h2>
     <div id="resTime" class="big"></div>
     <div id="resDiff" class="diff"></div>
-    <div id="resExtra"></div>
-    <table id="resTable"></table>
     <div class="row center">
       <button class="btn primary" id="btnNext">다음 단계 ▶ (Enter)</button>
       <button class="btn primary" id="btnRetry">다시 하기 (Enter)</button>
       <button class="btn" id="btnStages">단계 목록</button>
       <button class="btn" id="btnMenu">메뉴로 (Esc)</button>
     </div>
+    <div id="resExtra"></div>
+    <table id="resTable"></table>
   </div>
 </section>
 
@@ -307,7 +307,7 @@
   </div>
 </section>
 
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=3"></script>
 <script>
   window.addEventListener('error', function (e) {
     if (window.__riftlineBooted) return;
