@@ -4,29 +4,30 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ColliderWorld } from './physics.js?v=5';
-import { KayKit } from './assets.js?v=5';
-import { World, waveHeight, makeTextSprite } from './world.js?v=5';
-import { Monster } from './monster.js?v=5';
-import { Player, PHYS, angDiff } from './player.js?v=5';
-import { Bot, BOT_PROFILES } from './bots.js?v=5';
-import { Particles } from './fx.js?v=5';
-import { Sfx } from './audio.js?v=5';
-import { Save } from './save.js?v=5';
-import { Net } from './net.js?v=5';
-import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js?v=5';
-import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js?v=5';
-import { ROUTE_GATES, BANANA_POOL, recKey, boardKey } from './extras.js?v=5';
-import { LAYOUTS, GATES, getLayout, randomLayoutId } from './layouts.js?v=5';
-import { isBad, BAD_MSG, cleanChat } from './filter.js?v=5';
-import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider, createResultStage } from './characters.js?v=5';
-import { Items, ITEM_DEFS, MAX_ITEMS, rollItem } from './items.js?v=5';
-import { Chaser } from './chaser.js?v=5';
-import { extendWorld } from './world-ext.js?v=5';
-import { Chinatown } from './chinatown.js?v=5';
-import { Tutorial } from './tutorial.js?v=5';
-import { setupTouch } from './touch.js?v=5';
-import { setupHudExtra } from './hud-extra.js?v=5';
+import { ColliderWorld } from './physics.js?v=6';
+import { KayKit } from './assets.js?v=6';
+import { World, waveHeight, makeTextSprite } from './world.js?v=6';
+import { Monster } from './monster.js?v=6';
+import { Player, PHYS, angDiff } from './player.js?v=6';
+import { Bot, BOT_PROFILES } from './bots.js?v=6';
+import { Particles } from './fx.js?v=6';
+import { Sfx } from './audio.js?v=6';
+import { Save } from './save.js?v=6';
+import { Net } from './net.js?v=6';
+import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js?v=6';
+import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js?v=6';
+import { ROUTE_GATES, BANANA_POOL, recKey, boardKey } from './extras.js?v=6';
+import { LAYOUTS, GATES, getLayout, randomLayoutId } from './layouts.js?v=6';
+import { isBad, BAD_MSG, cleanChat } from './filter.js?v=6';
+import { drawCourseMap, gateStepsHtml, NUM } from './coursemap.js?v=6';
+import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider, createResultStage } from './characters.js?v=6';
+import { Items, ITEM_DEFS, MAX_ITEMS, rollItem } from './items.js?v=6';
+import { Chaser } from './chaser.js?v=6';
+import { extendWorld } from './world-ext.js?v=6';
+import { Chinatown } from './chinatown.js?v=6';
+import { Tutorial } from './tutorial.js?v=6';
+import { setupTouch } from './touch.js?v=6';
+import { setupHudExtra } from './hud-extra.js?v=6';
 
 window.__riftlineBooted = true;
 PHYS.WIRE_RANGE = 50; // 3. 고리는 50m 안에서만 걸린다 (빵빵은 능력으로 65m)
@@ -74,7 +75,7 @@ const game = {
   msgTimer: 0, toastTimer: 0, warnTimer: 0, hintTimer: 0, rules: freeRules(), stageSel: 1, stageNo: 1, chapterIdx: -1, chapterAmp: 0,
   cps: [], shardsGot: 0, laps: 0, lapStart: 0, dist: 0, endlessShards: 0, lapBonus: 0, penalty: 0, shardCd: 0, endlessCh: 0,
   netT: 0, heartT: 0, onlineRound: -1, postT: 0, shiftTold: false, itemTold: false, itemIntro: false, itemIdle: 0,
-  jumpHoldT: 0, jumpTold: false, itemSel: 0, iceBreak: false, course: 'random', gullCryT: 0,
+  jumpHoldT: 0, jumpTold: false, itemSel: 0, iceBreak: false, course: 'random', gullCryT: 0, previewT: 0,
 };
 const input = { up: false, down: false, left: false, right: false, jumpPressed: false, jumpHeld: false, wire: false, drift: false, nitroPressed: false, ax: 0, ay: 0 };
 const wireSrc = { key: false, mouse: false, touch: false };
@@ -252,7 +253,7 @@ function updateNetState() {
 }
 
 function closePanels() {
-  for (const id of ['stagePanel', 'rankPanel', 'charPanel', 'onlinePanel', 'helpPanel']) $(id).classList.remove('show');
+  for (const id of ['stagePanel', 'rankPanel', 'charPanel', 'onlinePanel', 'helpPanel', 'coursePanel']) $(id).classList.remove('show');
   if (preview) preview.stop();
   stopLobby();
 }
@@ -265,6 +266,7 @@ function cleanupRace() {
   $('chaserBox').classList.remove('show'); $('lapBox').classList.remove('show'); $('itemPop').classList.remove('show');
   itemPop.t = 0; game.iceBreak = false;
   $('shardBox').className = 'hcard'; ext.setGates([], 0);
+  $('coursePreview').classList.remove('show'); game.previewT = 0;
   if (hudExtra) hudExtra.hideCard();
   player.hold = false;
 }
@@ -347,9 +349,38 @@ function selectStage(n) {
   $('sbTitle').textContent = `STAGE ${n} — ${R.title}`;
   $('sbStars').innerHTML = s ? `${starText(s.stars)}<small>최고 기록 ${fmt(s.best)}</small>` : '<small>아직 깨지 않은 단계</small>';
   $('sbRules').innerHTML = describeStage(R).map((l) => `<li>${l}</li>`).join('');
+  const cps = buildCps(R);
+  drawCourseMap($('sbMap'), { layout: R.layout, cps, shards: R.shards, colliders: colliders.list });
+  $('sbSteps').innerHTML = gateStepsHtml(R.layout, cps);
   setChapter(R.chapter, R.amp);
 }
 function startStage(n) { game.stageNo = n; startRace('stage', stageRules(n)); }
+
+// ---------- 🗺 코스 미리보기 ----------
+function openCourses() {
+  closePanels();
+  $('courseCards').innerHTML = LAYOUTS.map((L) => `<div class="ccard ${game.course === L.id ? 'sel' : ''}" data-c="${L.id}">`
+    + `<canvas width="230" height="350"></canvas><div class="cc-info"><h4>${L.icon} ${L.name}</h4><p>${L.desc}</p>`
+    + `<div class="csteps">${gateStepsHtml(L.id)}</div><button class="btn primary" data-pick="${L.id}">${game.course === L.id ? '✔ 지금 고른 코스' : '이 코스로 달릴래요'}</button></div></div>`).join('')
+    + `<div class="ccard rnd ${game.course === 'random' ? 'sel' : ''}"><div class="cc-info"><h4>🎲 매번 다르게</h4><p>출발할 때마다 다섯 코스 중 하나가 무작위로 골라져요. 어떤 코스인지는 출발 카운트다운 동안 지도로 보여 줘요!</p>`
+    + `<button class="btn primary" data-pick="random">${game.course === 'random' ? '✔ 지금 고른 방식' : '매번 다르게 할래요'}</button></div></div>`;
+  $('courseCards').querySelectorAll('.ccard[data-c]').forEach((el) => drawCourseMap(el.querySelector('canvas'), { layout: el.dataset.c, colliders: colliders.list }));
+  $('courseCards').querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+    sfx.click(); game.course = b.dataset.pick; $('courseSel').value = game.course;
+    try { localStorage.setItem('riftline.course', game.course); } catch (e) { /* 무시 */ }
+    refreshMenuInfo(); openCourses();
+  }));
+  $('coursePanel').classList.add('show');
+}
+$('btnCourses').addEventListener('click', () => { sfx.init(); sfx.click(); openCourses(); });
+
+// 출발 카운트다운 동안 코스 지도를 잠깐 보여 준다
+function showCoursePreview(sec) {
+  const R = game.rules, L = getLayout(R.layout);
+  $('cpvTitle').textContent = `🛣 ${L.icon} ${L.name}`;
+  drawCourseMap($('cpvMap'), { layout: L.id, cps: game.cps, shards: R.shardsOptional ? [] : R.shards, colliders: colliders.list });
+  $('coursePreview').classList.add('show'); game.previewT = sec;
+}
 
 // ---------- 캐릭터 ----------
 function openChar() {
@@ -482,6 +513,20 @@ function renderOnline() {
   $('roomCode').textContent = Net.room.code;
   $('roomMapSel').value = String(chapterIndexById(meta.map)); $('roomCourseSel').value = meta.course || 'random';
   $('roomMapSel').disabled = !host; $('roomCourseSel').disabled = !host;
+  const rc = meta.course || 'random';
+  const sig = rc + '|' + (meta.map || '');
+  if ($('roomMap').dataset.sig !== sig) {
+    $('roomMap').dataset.sig = sig;
+    if (rc === 'random') {
+      const g = $('roomMap').getContext('2d'); g.clearRect(0, 0, 200, 300); g.fillStyle = '#14506a'; g.fillRect(0, 0, 200, 300);
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '44px sans-serif'; g.fillText('🎲', 100, 130); g.font = '15px "Jua", sans-serif';
+      g.fillText('코스는 출발할 때', 100, 180); g.fillText('무작위로 정해져요!', 100, 202);
+      $('roomSteps').innerHTML = '출발 카운트다운 동안 코스 지도가 나와요';
+    } else {
+      drawCourseMap($('roomMap'), { layout: rc, colliders: colliders.list });
+      $('roomSteps').innerHTML = gateStepsHtml(rc);
+    }
+  }
   const list = Net.playerList();
   $('roomCount').textContent = `👥 ${list.length} / ${Net.MAX_PLAYERS}명`;
   $('roomPlayers').innerHTML = list.map((p, i) => `<li class="${p.pid === Net.pid ? 'me' : ''}">${i === 0 ? '👑 ' : ''}${getChar(p.char).emoji} ${esc(p.nick)}${p.pid === Net.pid ? ' (나)' : ''}</li>`).join('');
@@ -781,6 +826,7 @@ function startRace(mode, rules) {
   $('frost').classList.remove('show'); $('itemPop').classList.remove('show'); itemPop.t = 0;
   $('toast').classList.remove('show'); $('warn').classList.remove('show'); $('hint').classList.remove('show');
   updateStageInfo(); updateShardBox(); buildCpBar(); updatePillar();
+  showCoursePreview(99);
   updateCamera(0, true);
   sfx.init();
 }
@@ -824,7 +870,7 @@ function updateStageInfo() {
 }
 
 function buildCpBar() {
-  const names = [...game.cps.map((c) => (c.gate ? '🚩 ' : '') + c.name), FINISH.name];
+  const names = [...game.cps.map((c, i) => `${NUM[i] || (i + 1) + '.'} ${c.name}`), '🗼 ' + FINISH.name];
   ext.setGates(game.cps, game.nextCp);
   $('cpBar').innerHTML = names.map((n, i) => `<span class="cp ${i < game.nextCp ? 'done' : i === game.nextCp ? 'next' : ''}">${i < game.nextCp ? '✔ ' : ''}${n}</span>`).join('<span class="arr">›</span>');
 }
@@ -927,7 +973,7 @@ function lapComplete() {
   game.rules.layout = LY.id; game.cps = buildCps(game.rules);
   $('stageLbl').textContent = `🌊 끝없는 파도 · ${C.icon} ${C.name} · ${LY.icon} ${LY.name}`;
   centerMsg(`🔁 ${game.laps}바퀴 완주! +1000<small>등대가 반짝! 다음: ${C.icon} ${C.name} · ${LY.icon} ${LY.name} — 점점 빨라져요</small>`, 2.6);
-  game.nextCp = 0; game.lastCp = -1; buildCpBar(); updatePillar();
+  game.nextCp = 0; game.lastCp = -1; buildCpBar(); updatePillar(); showCoursePreview(3.5);
   player.place(START.x, START.y + 0.5, START.z, START.yaw);
   game.iceBreak = false;
   updateCamera(0, true);
@@ -1724,12 +1770,14 @@ function drawMinimap() {
   // 코스 관문 번호 (지나간 곳은 흐리게)
   g.font = 'bold 11px sans-serif';
   game.cps.forEach((cp, i) => {
-    if (cp.kind !== 'zone' || i === game.nextCp) return;
-    const gx = X(cp.center[0]), gy = Y(cp.center[2]);
+    if (i === game.nextCp && !shardTarget()) return;
+    const q = cpCenter(i, _rk);
+    const gx = X(q.x), gy = Y(q.z);
     if (gx < 0 || gx > W || gy < 0 || gy > H) return;
-    g.fillStyle = i < game.nextCp ? 'rgba(150,150,150,0.6)' : 'rgba(125,255,176,0.9)';
-    g.beginPath(); g.arc(gx, gy, 6, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#10301c'; g.fillText(String(i + 1), gx, gy + 0.5);
+    g.fillStyle = i < game.nextCp ? 'rgba(150,150,150,0.65)' : '#16a35a';
+    g.beginPath(); g.arc(gx, gy, 7, 0, Math.PI * 2); g.fill();
+    if (i >= game.nextCp) { g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.stroke(); }
+    g.fillStyle = '#ffffff'; g.fillText(String(i + 1), gx, gy + 0.5);
   });
   const c = shardTarget() ? _tmp.copy(shardTarget().pos) : cpCenter(game.nextCp, _tmp);
   let cx = X(c.x), cy = Y(c.z);
@@ -1740,8 +1788,11 @@ function drawMinimap() {
     g.save(); g.translate(cx, cy); g.rotate(ang); g.fillStyle = '#ffb347';
     g.beginPath(); g.moveTo(9, 0); g.lineTo(-5, -6); g.lineTo(-5, 6); g.closePath(); g.fill(); g.restore();
   } else {
-    g.strokeStyle = '#ffb347'; g.lineWidth = 2;
-    g.beginPath(); g.arc(cx, cy, 6 + Math.sin(game.visualT * 6) * 1.5, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#ffb347'; g.lineWidth = 2.5;
+    g.beginPath(); g.arc(cx, cy, 8 + Math.sin(game.visualT * 6) * 1.5, 0, Math.PI * 2); g.stroke();
+    const label = shardTarget() ? '✨' : game.nextCp < game.cps.length ? String(game.nextCp + 1) : '🗼';
+    g.fillStyle = '#ffb347'; g.beginPath(); g.arc(cx, cy, 6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#2a1208'; g.fillText(label, cx, cy + 0.5);
   }
   for (const b of bots) { g.fillStyle = b.state === 'finished' ? '#9ffff3' : '#ff8ad8'; g.beginPath(); g.arc(X(b.pos.x), Y(b.pos.z), 3, 0, Math.PI * 2); g.fill(); }
   for (const r of remotes.values()) { if (!r.visible) continue; g.fillStyle = '#7ab8ff'; g.beginPath(); g.arc(X(r.pos.x), Y(r.pos.z), 3.5, 0, Math.PI * 2); g.fill(); }
@@ -1846,6 +1897,7 @@ function tickTimers(dt) {
   if (game.warnTimer > 0) { game.warnTimer -= dt; if (game.warnTimer <= 0) $('warn').classList.remove('show'); }
   if (game.hintTimer > 0) { game.hintTimer -= dt; if (game.hintTimer <= 0) $('hint').classList.remove('show'); }
   tickItemPop(dt);
+  if (game.previewT > 0 && game.state !== 'countdown') { game.previewT -= dt; if (game.previewT <= 0) $('coursePreview').classList.remove('show'); }
 }
 
 // ---------- 루프 ----------
@@ -1937,7 +1989,7 @@ function frame(dt) {
       }
     }
     if (game.countdown <= 0.5) {
-      game.state = 'racing'; game.acc = 0;
+      game.state = 'racing'; game.acc = 0; game.previewT = Math.min(game.previewT, 1.2);
       for (const b of bots) b.state = 'run';
       if (game.rules.items && !game.itemIntro) { game.itemIntro = true; toast(`❓ 무지개 상자 = 아이템! 5개까지 모아서 ${ITEM_KEY}로 사용 · 조작법은 H`, 4); }
     }
@@ -1994,7 +2046,7 @@ window.addEventListener('resize', () => {
 
 // 6. 안내 창을 열 때마다 처음 여는 것처럼 맨 위부터 보여 준다
 function scrollTopOnOpen() {
-  const ids = ['helpPanel', 'rankPanel', 'charPanel', 'onlinePanel', 'stagePanel', 'tutorial', 'pause', 'result', 'helpCard'];
+  const ids = ['helpPanel', 'rankPanel', 'charPanel', 'onlinePanel', 'stagePanel', 'tutorial', 'pause', 'result', 'helpCard', 'coursePanel'];
   for (const id of ids) {
     const el = $(id); if (!el) continue;
     let was = el.classList.contains('show');

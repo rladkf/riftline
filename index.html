@@ -9,8 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=5">
-<link rel="stylesheet" href="css/v2.css?v=5">
+<link rel="stylesheet" href="css/style.css?v=6">
+<link rel="stylesheet" href="css/v2.css?v=6">
 <script type="importmap">
 {
   "imports": {
@@ -62,6 +62,7 @@
     <div class="menu-top">
       <label>🗺 맵 <select id="mapSel"></select></label>
       <label>🛣 코스 <select id="courseSel"></select></label>
+      <button class="btn small-btn" id="btnCourses">🗺 코스 보기</button>
       <span class="tiny" id="netState"></span>
     </div>
     <div class="cards">
@@ -117,8 +118,15 @@
         <div class="sb-stars" id="sbStars"></div>
         <button class="btn primary big" id="btnStageGo">출발! (Enter)</button>
         <ul id="sbRules"></ul>
+        <div class="map-box"><canvas id="sbMap" width="260" height="400"></canvas><div class="map-side"><b>🗺 이 단계의 코스</b><div id="sbSteps" class="csteps"></div><p class="tiny">초록 숫자 = 관문 순서 · ✨ = 등불 조각 · 노란 점선 = 추천 길</p></div></div>
       </div>
     </div>
+  </div>
+
+  <div class="panel center-pop" id="coursePanel">
+    <div class="pop-head"><h3>🗺 코스 미리보기</h3><button class="btn ghost" data-close>닫기 ✕</button></div>
+    <p class="cp-guide">노란 점선이 추천 길이고 <b class="cp-g">초록 숫자</b>가 지나야 할 <b>관문 순서</b>예요. <b class="cp-s">출</b>에서 출발해 숫자 순서대로 관문을 지나 <b>🗼 등대 옥상</b>에 착지하면 완주! 점선은 한 가지 예시일 뿐 — 섬·배·부교·고리로 나만의 지름길을 찾아도 돼요.</p>
+    <div id="courseCards"></div>
   </div>
 
   <div class="panel center-pop" id="rankPanel">
@@ -183,10 +191,15 @@
           <label>🛣 코스 <select id="roomCourseSel"></select></label>
         </div>
       </div>
+      <div class="rv-body">
+        <div class="rv-map"><canvas id="roomMap" width="200" height="300"></canvas><div id="roomSteps" class="csteps small"></div></div>
+        <div class="rv-main">
       <ul id="roomPlayers"></ul>
       <div class="chat">
         <div id="chatLog"></div>
         <div class="chat-in"><input id="chatInput" type="text" maxlength="60" placeholder="고운 말로 인사해요 (Enter로 보내기)" autocomplete="off" spellcheck="false"><button class="btn" id="btnChatSend">보내기</button></div>
+      </div>
+        </div>
       </div>
       <div class="row center">
         <button class="btn primary" id="btnRoomStart">🏁 경주 시작 (방장)</button>
@@ -218,7 +231,9 @@
       <ul>
         <li>화면 위 <b>관문 순서</b>대로 지나 <b>등대 옥상</b>에 착지하면 완주!</li>
         <li>🛣 <b>코스</b>마다 관문과 길이 달라요 (클래식 · 서쪽 해안길 · 동쪽 징검다리 · 지그재그 항구 · 바다 한 바퀴). 메뉴에서 고르거나 🎲 매번 다르게!</li>
-        <li>둥근 초록 고리 관문에는 <b>번호</b>가 있어요. 다음 관문엔 하늘까지 <b>빛기둥</b>이 서요.</li>
+        <li>관문에는 <b>번호</b>가 있어요. 화면 위 관문 막대(①②③…), 길 위의 초록 고리 문, 오른쪽 위 지도의 <b>초록 숫자 원</b>이 모두 같은 번호예요.</li>
+        <li>지도에서 <b>🟠 주황 원</b>은 지금 가야 할 다음 목표(지도 밖이면 가장자리 화살표), <b>회색</b> 숫자는 이미 지난 관문이에요. 다음 관문엔 하늘까지 <b>빛기둥</b>이 서요.</li>
+        <li>처음 달리는 코스가 궁금하면 메뉴의 <b>🗺 코스 보기</b>! 출발 카운트다운 동안에도 코스 지도가 잠깐 나와요.</li>
         <li>길은 하나가 아니에요! 섬·배·부교·고리를 이용한 <b>지름길</b>을 찾아보세요.</li>
       </ul>
     </div>
@@ -302,6 +317,7 @@
   </div>
   <div id="hudTR" class="hud-col">
     <canvas id="minimap" width="200" height="260"></canvas>
+    <div id="mmLegend"><span><i class="lg-g">1</i>관문 순서</span><span><i class="lg-o"></i>다음 목표</span><span>✨ 조각</span><span><i class="lg-me">▲</i>나</span></div>
     <div id="rankBox" class="hcard"></div>
   </div>
   <div id="hudBL">
@@ -309,6 +325,7 @@
     <div id="nitroBox" class="hcard"><div class="hc-title">🔥 니트로 <kbd>Tab</kbd></div><div id="nitroIcons"></div><div id="gaugeBar"><i></i></div><div class="lbl small">드리프트 <kbd>Q</kbd>로 충전</div></div>
     <div id="itemBox" class="hcard"><div class="hc-title">🎁 아이템 <kbd>G</kbd></div><div class="item-row"><div class="slot" id="itemSlot1"></div><div class="slot small" id="itemSlot2"></div></div><div id="itemName"></div></div>
   </div>
+  <div id="coursePreview"><div class="cpv-title" id="cpvTitle"></div><canvas id="cpvMap" width="240" height="370"></canvas><div class="cpv-sub">초록 숫자 순서대로 관문을 지나 🗼까지!</div></div>
   <div id="itemPop"><div class="ip-icon"></div><div class="ip-name"></div><div class="ip-desc"></div><div class="ip-key"></div></div>
   <div id="hint"></div>
   <div id="crosshair"></div>
@@ -367,7 +384,7 @@
   </div>
 </section>
 
-<script type="module" src="js/main.js?v=5"></script>
+<script type="module" src="js/main.js?v=6"></script>
 <script>
   // 시작 전에 생긴 오류는 어느 파일 몇 번째 줄인지 함께 보여 준다
   window.addEventListener('error', function (e) {

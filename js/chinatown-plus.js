@@ -1,6 +1,6 @@
 // 7·17. 차이나타운 더하기 — 중국풍 장식(탑·패루·홍등·풍등·정크선)과, 퀴즈 때 실제로 만나는 상인(3D 캐릭터 + 얼굴 그림)
 import * as THREE from 'three';
-import { STATIC, DECK_Y } from './course.js?v=5';
+import { STATIC, DECK_Y } from './course.js?v=6';
 
 // ---------- 상인 ----------
 export const MERCHANT_KINDS = [

@@ -1,7 +1,7 @@
 // 🛣 코스(레이아웃) — 같은 항구 안에서 관문 순서와 길을 바꿔 매번 다른 경주가 되게 한다
 // gates: 'scale' | 'sign' | 'bell' 은 원래 관문(선 통과), 나머지는 둥근 관문(안으로 지나가기)
 // 좌표계: x=동(+)/서(-), z=남(+)/북(-) · yaw 0 = 북쪽을 봄
-import { DECK_Y } from './course.js?v=5';
+import { DECK_Y } from './course.js?v=6';
 
 const N = 0, E = -Math.PI / 2, W = Math.PI / 2, S = Math.PI;
 const Z = (id, name, x, y, z, r, face, rsp) => ({
