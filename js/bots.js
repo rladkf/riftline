@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { BOT_ROUTES, START, WATER_Y } from './course.js';
 import { buildRider, poseRider, statsOf } from './characters.js';
 import { makeTextSprite } from './world.js';
+import { speedFactor } from './speed.js';
 
 export const BOT_PROFILES = [
   { name: '모모', char: 'nyang' },
@@ -32,7 +33,7 @@ export class Bot {
     tag.material.sizeAttenuation = false; tag.material.opacity = 0.85; tag.position.y = 3.0; this.rider.add(tag);
     const d = DIFF[difficulty] || DIFF.normal;
     this.weight = statsOf(profile.char).weight;
-    this.base = d.speed * speedMul * (0.93 + Math.random() * 0.14);
+    this.base = d.speed * speedMul * speedFactor() * (0.93 + Math.random() * 0.14);
     this.failRate = d.fail;
     this.routeName = routeName || (Math.random() < 0.5 ? 'short' : 'wide');
     this.path = buildPath(BOT_ROUTES[this.routeName]);
@@ -51,12 +52,10 @@ export class Bot {
 
   get speed() { return this.state === 'run' ? this.speedNow : 0; }
 
-  // 바나나를 밟음
   slip(t = 1.4) {
     if (this.state !== 'run' || this.weight >= 1.4 || this.slipT > 0) return false;
     this.slipT = t; this.speedNow *= 0.5; return true;
   }
-  // 다른 선수에게 밀림 (dx: 상대 → 나 방향의 x)
   bump(dx, dz, otherWeight) {
     if (this.state !== 'run' || this.bumpCd > 0) return;
     const ratio = otherWeight / this.weight;
@@ -109,7 +108,7 @@ export class Bot {
       this.vel.y -= 32 * dt; this.pos.addScaledVector(this.vel, dt);
       const g = env.colliders.groundAt(this.pos.x, this.pos.z, this.pos.y + 1.5);
       if (g.y > WATER_Y + 0.3 && this.pos.y <= g.y) { this.pos.y = g.y; this.state = 'drowned'; this.timer = 2.5; this.crashed = true; }
-      else if (this.pos.y < WATER_Y) { this.state = 'drowned'; this.timer = 3; this.crashed = false; env.onBotSplash && env.onBotSplash(this); }
+      else if (this.pos.y < WATER_Y) { this.state = 'drowned'; this.timer = 3; this.crashed = false; if (env.onBotSplash) env.onBotSplash(this); }
       this.pose(dt, true, 0); return;
     }
     if (this.state === 'drowned') {
@@ -121,7 +120,6 @@ export class Bot {
       }
       this.pose(dt, false, 0); return;
     }
-    // 달리기
     this.lane += (this.baseLane - this.lane) * Math.min(1, dt * 0.35);
     const seg = this.segAt(this.s); const a = this.path.pts[seg], b = this.path.pts[seg + 1];
     const isAir = a.m === 'a' || b.m === 'a';
@@ -141,7 +139,7 @@ export class Bot {
       this.s = this.path.total; this.state = 'finished'; this.finishTime = raceTime;
       const end = this.path.pts[this.path.pts.length - 1];
       this.pos.set(end.x + this.baseLane * 0.6, 40, end.z + (this.idx % 3) * 1.4);
-      env.onBotFinish && env.onBotFinish(this);
+      if (env.onBotFinish) env.onBotFinish(this);
       return;
     }
     const info = this.sample(this.s, env, this.pos);
