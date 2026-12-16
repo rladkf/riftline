@@ -91,7 +91,7 @@ function monsterFor(f) { return { firstTail: 7 - 3 * f, tailEvery: 14.5 - 6.5 * 
 export function makeStage(n) {
   n = Math.max(1, Math.min(STAGE_COUNT, n | 0));
   const f = (n - 1) / (STAGE_COUNT - 1);
-  const sf = speedFactor(); // 🏎 느리게 달리면 제한 시간도 그만큼 늘어난다
+  const sf = speedFactor();
   const r = rng(n * 97 + 13);
   const ch = chapterOf(n); const C = CHAPTERS[ch];
   const local = ((n - 1) % 10) + 1; const inCh = (local - 1) / 9;
@@ -145,7 +145,7 @@ export function makeStage(n) {
 
   return {
     stage: n, chapter: ch, chapterName: C.name,
-    title: rival ? `라이벌전 — ${C.name}` : `${C.name} ${local}`,
+    title: rival ? '라이벌전 — ' + C.name : C.name + ' ' + local,
     timeLimit, goal, shards, broken, barricades, bananas, items: true,
     chaser, chaserSpeed: 13 + 7 * f, chaserAccel: 0.1 + 0.12 * f,
     quiz, buns: !!C.chinatown, route, maxFalls, monster: monsterFor(f), rival: rivalInfo,
@@ -182,19 +182,19 @@ export function starsFor(rules, time, falls) {
 
 export function describeStage(R) {
   const L = [];
-  if (R.rival) L.push(`🏁 라이벌 ${R.rival.count}명과 경주 — <b>1등</b>으로 도착해야 클리어`);
-  else L.push(`⏱ 제한 시간 <b>${Math.floor(R.timeLimit / 60)}분 ${String(R.timeLimit % 60).padStart(2, '0')}초</b> · 목표 ${R.goal}초`);
+  if (R.rival) L.push('🏁 라이벌 ' + R.rival.count + '명과 경주 — <b>1등</b>으로 도착해야 클리어');
+  else L.push('⏱ 제한 시간 <b>' + Math.floor(R.timeLimit / 60) + '분 ' + String(R.timeLimit % 60).padStart(2, '0') + '초</b> · 목표 ' + R.goal + '초');
   if (R.route === 'market') L.push('🛣 루트: <b>시장 골목 관문</b>을 꼭 지나야 해요 (꼬리 지름길은 안 돼요!)');
   if (R.route === 'crane') L.push('🏗 루트: <b>크레인 관문</b>(크레인 꼭대기)에 올라가야 해요 — 고리나 꼬리 캐터펄트로!');
-  if (R.shards.length) L.push(`✨ 등불 조각 <b>${R.shards.length}개</b>를 모두 모은 뒤 등대 옥상에 착지 (${R.shards.map((p) => p.name).join(', ')})`);
-  if (R.broken.length) L.push(`🔧 고장 난 고리 <b>${R.broken.length}개</b> — 빨간 고리는 와이어가 안 걸려요`);
-  if (R.barricades.length) L.push(`🚧 바리케이드 <b>${R.barricades.length}개</b> — 점프로 넘어요`);
-  if (R.bananas.length) L.push(`🍌 바나나 껍질 <b>${R.bananas.length}개</b> — 밟으면 미끄러져요`);
-  if (R.chaser) L.push('👻 <b>먹구름 유령</b>이 쫓아와요! 잡히면 3초 꽁꽁');
-  if (R.quiz) L.push('🏮 차이나타운 상인이 <b>중국어</b>로 말을 걸어요 — 뜻을 맞히면 부스터!');
+  if (R.shards.length) L.push('✨ 등불 조각 <b>' + R.shards.length + '개</b>를 모두 모은 뒤 등대 옥상에 착지 (' + R.shards.map((p) => p.name).join(', ') + ')');
+  if (R.broken.length) L.push('🔧 고장 난 고리 <b>' + R.broken.length + '개</b> — 빨간 고리는 와이어가 안 걸려요');
+  if (R.barricades.length) L.push('🚧 바리케이드 <b>' + R.barricades.length + '개</b> — 점프로 넘어요');
+  if (R.bananas.length) L.push('🍌 바나나 껍질 <b>' + R.bananas.length + '개</b> — 밟으면 미끄러져요');
+  if (R.chaser) L.push('👻 <b>먹구름 유령</b>이 가끔 나타나 쫓아와요! 잡혀 얼면 Space 연타로 탈출');
+  if (R.quiz) L.push('🏮 차이나타운 상인이 <b>중국어</b>로 말을 걸어요 — 뜻을 맞히면 부스터! · 🍜짜장 파워 아이템 등장');
   if (R.buns) L.push('🥯 굴러오는 <b>공갈빵</b>을 피하세요!');
-  L.push(R.maxFalls === Infinity ? '🌊 바다에 빠져도 다시 도전 가능 (배 위로 피하면 안전!)' : R.maxFalls === 0 ? '🌊 <b>바다에 한 번이라도 빠지면 실패!</b>' : `🌊 바다에 <b>${R.maxFalls}번</b>까지만 빠질 수 있어요`);
-  L.push(`🦎 두둥: 꼬리 휘두르기 ${R.monster.tailEvery.toFixed(1)}초마다 · 첫 잠수 ${Math.round(R.monster.firstDive)}초`);
-  L.push(`🏎 지금 속도 단계 기준 제한 시간이에요 (메뉴 위 ‘속도’에서 바꿀 수 있어요)`);
+  L.push(R.maxFalls === Infinity ? '🌊 바다에 몇 번 빠져도 괜찮은 단계예요 (배 위로 피하면 안전!)' : (R.maxFalls === 0 ? '🌊 <b>바다에 한 번이라도 빠지면 실패!</b>' : '🌊 바다에 <b>' + R.maxFalls + '번</b>까지만 빠질 수 있어요 (넘으면 실패)'));
+  L.push('🦎 두둥: 꼬리 휘두르기 ' + R.monster.tailEvery.toFixed(1) + '초마다 · 첫 잠수 ' + Math.round(R.monster.firstDive) + '초');
+  L.push('🚀 처음엔 천천히! 부스터 패드 · 🔥니트로 · ❓아이템으로 빨라져요');
   return L;
 }
