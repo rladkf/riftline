@@ -2,22 +2,27 @@
 import * as THREE from 'three';
 import { ITEM_SPOTS } from './extras.js';
 
-export const ITEM_DEFS = {
-  rocket: { icon: '🚀', name: '로켓 부스터', desc: '2.6초 동안 엄청 빨라져요' },
-  jump: { icon: '🦘', name: '슈퍼 점프', desc: '아주 높이 뛰어올라요' },
-  dash: { icon: '💨', name: '대시', desc: '앞으로 순간 돌진!' },
-  gull: { icon: '🕊️', name: '갈매기 택시', desc: '갈매기가 다음 관문까지 태워다 줘요' },
-  banana: { icon: '🍌', name: '바나나 껍질', desc: '뒤에 떨어뜨려 상대를 미끄러뜨려요' },
-  giant: { icon: '🍄', name: '거대화', desc: '7초 동안 몸이 2배! 밀치기 3배, 바나나도 무시' },
-  magnet: { icon: '🧲', name: '자석', desc: '7초 동안 주변 등불 조각을 끌어와요' },
-  shield: { icon: '🫧', name: '방울 보호막', desc: '바다에 빠지면 한 번 구해 줘요' },
-  jjajang: { icon: '🍜', name: '짜장 파워', desc: '니트로 1개 + 순간 부스터!' },
-};
-const POOL = [['rocket', 14], ['jump', 12], ['dash', 14], ['gull', 7], ['banana', 14], ['giant', 9], ['magnet', 9], ['shield', 10], ['jjajang', 11]];
+export const MAX_ITEMS = 5; // 아이템은 5개까지 모아 둘 수 있다
 
-// behind: 뒤처져 있으면 좋은 아이템이 더 잘 나온다
-export function rollItem(behind = false) {
-  const pool = POOL.map(([id, w]) => [id, behind && (id === 'gull' || id === 'rocket') ? w * 2.2 : w]);
+// desc: 무엇을 하나요? · tip: 언제 쓰면 좋아요?
+export const ITEM_DEFS = {
+  rocket: { icon: '🚀', name: '로켓 부스터', desc: '2.6초 동안 엄청 빨라져요', tip: '긴 직선 길에서 쓰면 최고!' },
+  jump: { icon: '🦘', name: '슈퍼 점프', desc: '아주 높이(약 10m) 뛰어올라요', tip: '바리케이드·높은 곳·바다 건너기에' },
+  dash: { icon: '💨', name: '대시', desc: '바라보는 쪽으로 순간 돌진!', tip: '짧은 틈을 건너거나 조금만 더 가야 할 때' },
+  gull: { icon: '🕊️', name: '갈매기 택시', desc: '갈매기가 다음 관문까지 태워다 줘요', tip: '길을 잃었거나 많이 뒤처졌을 때' },
+  banana: { icon: '🍌', name: '바나나 껍질', desc: '내 뒤에 떨어뜨려요. 밟은 상대는 미끄덩!', tip: '뒤에서 라이벌이 쫓아올 때' },
+  giant: { icon: '🍄', name: '거대화', desc: '7초 동안 몸이 2배! 부딪힌 상대를 날려 버리고 바나나도 무시해요', tip: '라이벌과 몸싸움할 때' },
+  magnet: { icon: '🧲', name: '자석', desc: '7초 동안 25m 안의 ✨등불 조각을 끌어와요', tip: '조각이 높은 곳이나 물 위에 있을 때' },
+  shield: { icon: '🛡️', name: '보호막', desc: '바다에 빠지면 한 번, 마지막으로 밟은 땅으로 구해 줘요', tip: '어려운 점프 바로 전에 미리 쓰기' },
+  jjajang: { icon: '🍜', name: '짜장 파워', desc: '🏮차이나타운 전용! 니트로 1개 + 순간 부스터', tip: '차이나타운 맵에서만 나와요' },
+};
+const POOL = [['rocket', 14], ['jump', 12], ['dash', 14], ['gull', 7], ['banana', 14], ['giant', 9], ['magnet', 9], ['shield', 10], ['jjajang', 16]];
+
+// behind: 뒤처져 있으면 좋은 아이템이 더 잘 나온다 · chinatown: 짜장 파워는 차이나타운에서만
+export function rollItem(behind = false, chinatown = false) {
+  const pool = POOL
+    .filter(([id]) => id !== 'jjajang' || chinatown)
+    .map(([id, w]) => [id, behind && (id === 'gull' || id === 'rocket') ? w * 2.2 : w]);
   const total = pool.reduce((a, p) => a + p[1], 0);
   let r = Math.random() * total;
   for (const [id, w] of pool) { r -= w; if (r <= 0) return id; }
@@ -39,7 +44,6 @@ function makeGlowTex() {
   const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,0.9)'); r.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
 }
-// 상자 위에 띄우는 "🎁 아이템" 글씨
 function makeLabelTex() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 72; const g = c.getContext('2d');
   g.fillStyle = 'rgba(40, 10, 70, 0.85)';
@@ -155,7 +159,7 @@ export class Items {
     }
   }
 
-  // 아이템 상자에 닿으면 상자 위치를 돌려준다 (4초 뒤 다시 생김). 옆·위로 살짝 지나가도 먹힌다.
+  // 아이템 상자에 닿으면 상자 위치를 돌려준다 (4초 뒤 다시 생김)
   takeBox(pos, radius = 2.8) {
     for (const b of this.boxes) {
       if (!b.active) continue;
