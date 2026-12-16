@@ -8,25 +8,26 @@ import { ColliderWorld } from './physics.js';
 import { KayKit } from './assets.js';
 import { World, waveHeight, makeTextSprite } from './world.js';
 import { Monster } from './monster.js';
-import { Player, angDiff } from './player.js';
+import { Player, PHYS, angDiff } from './player.js';
 import { Bot, BOT_PROFILES } from './bots.js';
 import { Particles } from './fx.js';
 import { Sfx } from './audio.js';
 import { Save } from './save.js';
 import { Net } from './net.js';
-import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y, LIGHTHOUSE } from './course.js';
+import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js';
 import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js';
 import { ROUTE_GATES, BANANA_POOL, recKey } from './extras.js';
 import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider } from './characters.js';
-import { Items, ITEM_DEFS, rollItem } from './items.js';
+import { Items, ITEM_DEFS, MAX_ITEMS, rollItem } from './items.js';
 import { Chaser } from './chaser.js';
 import { extendWorld } from './world-ext.js';
 import { Chinatown } from './chinatown.js';
 import { Tutorial } from './tutorial.js';
 import { setupTouch } from './touch.js';
-import { Compass, headingOf, bearingTo } from './compass.js';
+import { setupHudExtra } from './hud-extra.js';
 
 window.__riftlineBooted = true;
+PHYS.WIRE_RANGE = 50; // 3. 고리는 50m 안에서만 걸린다 (빵빵은 능력으로 65m)
 const $ = (id) => document.getElementById(id);
 const FIXED = 1 / 120;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -37,7 +38,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC_MAP
 // ---------- 렌더러 ----------
 const canvas = $('game');
 const COARSE = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-const ITEM_KEY = COARSE ? '🎁 버튼' : 'C 키';
+const ITEM_KEY = COARSE ? '아이템 칸 터치' : 'C 키';
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !COARSE, powerPreference: 'high-performance' });
 const PR = [0.75, 1.0, Math.min(window.devicePixelRatio || 1, 1.75)];
 let quality = COARSE ? 1 : 2;
@@ -60,7 +61,7 @@ composer.addPass(new OutputPass());
 const colliders = new ColliderWorld();
 const kk = new KayKit();
 const sfx = new Sfx();
-let world, ext, monster, player, splashFx, glowFx, items, chaser, chinatown, tutorial, touch, compass, preview;
+let world, ext, monster, player, splashFx, glowFx, items, chaser, chinatown, tutorial, touch, preview, hudExtra;
 let bots = [];
 const remotes = new Map();
 
@@ -71,8 +72,9 @@ const game = {
   msgTimer: 0, toastTimer: 0, warnTimer: 0, hintTimer: 0, rules: freeRules(), stageSel: 1, stageNo: 1, chapterIdx: -1, chapterAmp: 0,
   cps: [], shardsGot: 0, laps: 0, lapStart: 0, dist: 0, endlessShards: 0, lapBonus: 0, penalty: 0, shardCd: 0, endlessCh: 0,
   netT: 0, heartT: 0, onlineRound: -1, postT: 0, shiftTold: false, itemTold: false, itemIntro: false, itemIdle: 0,
+  jumpHoldT: 0, jumpTold: false, itemSel: 0, iceBreak: false,
 };
-const input = { up: false, down: false, left: false, right: false, jumpPressed: false, wire: false, drift: false, nitroPressed: false, ax: 0, ay: 0 };
+const input = { up: false, down: false, left: false, right: false, jumpPressed: false, jumpHeld: false, wire: false, drift: false, nitroPressed: false, ax: 0, ay: 0 };
 const wireSrc = { key: false, mouse: false, touch: false };
 
 // ---------- UI 헬퍼 ----------
@@ -132,8 +134,8 @@ async function boot() {
     tutorial = new Tutorial(sfx);
     tutorial.onClose = () => { if (game.state === 'login') setTimeout(() => $('nick').focus(), 50); };
     touch = setupTouch({ input, onLook: (dx, dy) => orbitBy(dx, dy, 0.007), onButton: onTouchButton });
-    compass = new Compass($('compass'));
     preview = createPreview($('charPreview'));
+    hudExtra = setupHudExtra({ onHelp: openHelp, onUseItem: (i) => useItem(i) });
     setupNetHandlers();
     setLoading(0.97, '서버 확인 중…');
     await Promise.race([netP, wait(7000)]);
@@ -153,7 +155,7 @@ function setChapter(idx, amp) {
   const C = CHAPTERS[idx];
   world.applyChapter(C, amp);
   if (chinatown) chinatown.setVisible(!!C.chinatown);
-  camera.far = C.mist ? C.fog[2] + 80 : 6000; // 8. 안개 너머는 그리지 않아 렉을 줄인다
+  camera.far = C.mist ? C.fog[2] + 80 : 6000;
   camera.updateProjectionMatrix();
 }
 
@@ -239,9 +241,10 @@ function cleanupRace() {
   world.setBroken([]); ext.setShards([]); ext.setBarricades([]); ext.setRouteGate(null); mmShapes = null;
   items.clear(); chaser.hide(); chinatown.closeQuiz(true); chinatown.setBuns(false); chinatown.resetQuiz(false);
   clearBots(); world.setRingTarget(null); world.setLanding(null);
-  $('frost').classList.remove('show'); $('dangerVignette').style.opacity = 0; compass.clear();
+  $('frost').classList.remove('show'); $('dangerVignette').style.opacity = 0;
   $('chaserBox').classList.remove('show'); $('lapBox').classList.remove('show'); $('itemPop').classList.remove('show');
-  itemPop.t = 0;
+  itemPop.t = 0; game.iceBreak = false;
+  if (hudExtra) hudExtra.hideCard();
   player.hold = false;
 }
 
@@ -250,7 +253,7 @@ function enterMenu(nick) {
   game.state = 'menu'; game.paused = false; game.quitConfirm = false;
   only('menu'); show('hud', false); closePanels();
   document.body.classList.remove('racing'); if (touch) touch.reset();
-  for (const k of ['up', 'down', 'left', 'right', 'drift']) input[k] = false;
+  for (const k of ['up', 'down', 'left', 'right', 'drift', 'jumpHeld']) input[k] = false;
   $('welcomeNick').textContent = game.nick;
   $('myCharBadge').textContent = getChar(game.charId).emoji;
   refreshMenuInfo();
@@ -275,7 +278,13 @@ function refreshMenuInfo() {
   updateNetState();
 }
 
-// ---------- 스테이지 선택 ----------
+// ---------- 스테이지 (먹구름 유령: 한낮·안개 8~9단계, 밤·폭풍 6~9단계만) ----------
+function stageRules(n) {
+  const R = makeStage(n);
+  const local = ((n - 1) % 10) + 1;
+  R.chaser = !R.rival && ((R.chapter >= 2 && local >= 8) || (R.chapter >= 4 && local >= 6));
+  return R;
+}
 function starText(n) { return '★'.repeat(n) + '☆'.repeat(3 - n); }
 function openStages() { closePanels(); renderStageGrid(); selectStage(game.stageSel); $('stagePanel').classList.add('show'); }
 function renderStageGrid() {
@@ -306,7 +315,7 @@ function toastMenu(text) {
 }
 function selectStage(n) {
   game.stageSel = n;
-  const R = makeStage(n); const s = Save.stages(game.nick)[n];
+  const R = stageRules(n); const s = Save.stages(game.nick)[n];
   $('stageGrid').querySelectorAll('.sbtn').forEach((b) => b.classList.toggle('sel', Number(b.dataset.stage) === n));
   $('sbChapter').textContent = `${CHAPTERS[R.chapter].icon} ${R.chapterName} · 단계 ${n} / ${STAGE_COUNT}`;
   $('sbTitle').textContent = `STAGE ${n} — ${R.title}`;
@@ -314,9 +323,9 @@ function selectStage(n) {
   $('sbRules').innerHTML = describeStage(R).map((l) => `<li>${l}</li>`).join('');
   setChapter(R.chapter, R.amp);
 }
-function startStage(n) { game.stageNo = n; startRace('stage', makeStage(n)); }
+function startStage(n) { game.stageNo = n; startRace('stage', stageRules(n)); }
 
-// ---------- 18. 캐릭터 고르기 ----------
+// ---------- 캐릭터 ----------
 function openChar() {
   closePanels(); game.charSel = game.charId;
   renderCharGrid(); selectChar(game.charSel);
@@ -350,7 +359,7 @@ $('btnCharPick').addEventListener('click', () => {
   badge.classList.remove('bump'); void badge.offsetWidth; badge.classList.add('bump');
 });
 
-// ---------- 20. 랭킹 TOP 20 ----------
+// ---------- 랭킹 TOP 20 ----------
 let rankTab = 'time';
 function openRank() { closePanels(); $('rankMapSel').value = MAPS[game.mapIdx].id; $('rankPanel').classList.add('show'); showRank(rankTab); }
 function rankRows(list, higher) {
@@ -406,7 +415,7 @@ $('rankTabEndless').addEventListener('click', () => showRank('endless'));
 $('rankTabMine').addEventListener('click', () => showRank('mine'));
 $('rankMapSel').addEventListener('change', () => showRank(rankTab));
 
-// ---------- 14. 온라인 대전 ----------
+// ---------- 온라인 대전 ----------
 function openOnline() { closePanels(); $('onlinePanel').classList.add('show'); renderOnline(); }
 function renderOnline() {
   const off = !Net.enabled;
@@ -570,6 +579,14 @@ $('hbRestart').addEventListener('click', () => {
 });
 $('hbExit').addEventListener('click', () => { sfx.init(); askQuit(); });
 
+// 게임 중 조작법 보기 (❔ 버튼 · H 키)
+function openHelp() {
+  if (game.state !== 'racing' && game.state !== 'countdown') return;
+  if (game.mode === 'online') { hudExtra.toggleCard(); return; }
+  if (!game.paused) pause();
+  const ph = $('pauseHelp'); if (ph) ph.scrollIntoView({ block: 'nearest' });
+}
+
 function retryRace() {
   if (game.mode === 'stage') startStage(game.stageNo);
   else if (game.mode === 'endless') startRace('endless', endlessRules(game.mapIdx));
@@ -594,17 +611,21 @@ function buildCps(R) {
   return list;
 }
 
+const EXPRESS_TEXT = '💧 보송보송 도전: 한 번도 안 빠지고 완주하면 배지!';
+
 function startRace(mode, rules) {
   closePanels();
+  if (hudExtra) hudExtra.hideCard();
   game.mode = mode; const R = game.rules = rules;
   game.raceId++;
   game.state = 'countdown'; game.countdown = 3.5; game.lastCountShown = null;
   game.raceTime = 0; game.monsterT = 0; game.nextCp = 0; game.lastCp = -1; game.paused = false; game.quitConfirm = false;
   game.winner = null; game.finishTime = null; game.result = null; game.acc = 0; game.postT = 0; game.shiftTold = false;
   game.shardsGot = 0; game.laps = 0; game.lapStart = 0; game.dist = 0; game.endlessShards = 0; game.lapBonus = 0; game.penalty = 0;
-  game.shardCd = 1; game.netT = 0; game.heartT = 0; game.endlessCh = R.chapter; game.itemIdle = 0;
+  game.shardCd = 1; game.netT = 0; game.heartT = 0; game.endlessCh = R.chapter; game.itemIdle = 0; game.jumpHoldT = 0;
+  game.itemSel = 0; game.iceBreak = false;
   game.cps = buildCps(R);
-  for (const k of ['up', 'down', 'left', 'right', 'drift', 'wire', 'jumpPressed', 'nitroPressed']) input[k] = false;
+  for (const k of ['up', 'down', 'left', 'right', 'drift', 'wire', 'jumpPressed', 'jumpHeld', 'nitroPressed']) input[k] = false;
   input.ax = 0; input.ay = 0; wireSrc.key = false; wireSrc.mouse = false; wireSrc.touch = false;
   only(null); show('hud', true);
   document.body.classList.add('racing');
@@ -616,7 +637,8 @@ function startRace(mode, rules) {
   items.setup(!!R.items, R.bananas || []);
   const rg = game.cps.find((c) => c.gate); ext.setRouteGate(rg ? rg.gate : null);
   chinatown.setBuns(!!R.buns); chinatown.resetQuiz(!!R.quiz, !!R.endless);
-  chaser.reset(!!R.chaser, { speed: R.chaserSpeed, accel: R.chaserAccel, delay: 6, max: 25 });
+  if (R.endless) chaser.reset(!!R.chaser, { speed: R.chaserSpeed, accel: R.chaserAccel, delay: 15, chase: 20, rest: 35, max: 25 });
+  else chaser.reset(!!R.chaser, { speed: R.chaserSpeed, accel: R.chaserAccel, delay: 12, chase: 18, rest: 40, max: 25 });
   monster.setSchedule(R.monster); monster.first = true; monster.update(0, FIXED); monster.update(0, FIXED);
   if (player.charId !== game.charId) player.setCharacter(game.charId);
   player.resetRace();
@@ -642,22 +664,25 @@ function startRace(mode, rules) {
   else if (R.endless) label = `🌊 끝없는 파도 · ${C.icon} ${C.name}`;
   else if (mode === 'online') label = `🌐 온라인 ${Net.room ? Net.room.code + '번 방' : ''} · ${C.icon} ${C.name}`;
   $('stageLbl').textContent = label;
-  $('express').classList.remove('fail'); $('express').textContent = '💧 보송보송 도전 중 (물에 빠짐 0회)';
+  $('express').classList.remove('fail'); $('express').textContent = EXPRESS_TEXT;
   $('frost').classList.remove('show'); $('itemPop').classList.remove('show'); itemPop.t = 0;
   $('toast').classList.remove('show'); $('warn').classList.remove('show'); $('hint').classList.remove('show');
-  updateStageInfo(); buildCpBar(); updatePillar(); updateItemHud(false);
+  updateStageInfo(); buildCpBar(); updatePillar();
   updateCamera(0, true);
   sfx.init();
 }
 
+// 6. 바다 빠짐 표시: 무슨 뜻인지 함께 보여 준다
 function updateStageInfo() {
   const R = game.rules; if (game.mode !== 'stage') return;
   const parts = [];
   if (R.shards.length) parts.push(`✨ 등불 조각 ${game.shardsGot}/${R.shards.length}`);
-  if (R.maxFalls !== Infinity) {
+  if (R.maxFalls === Infinity) parts.push(`🌊 바다 빠짐 ${player.falls}회 <small>(이 단계는 제한 없음)</small>`);
+  else if (R.maxFalls === 0) parts.push('<span class="bad">🌊 이 단계는 바다에 빠지면 바로 실패!</span>');
+  else {
     const left = R.maxFalls - player.falls;
-    parts.push(R.maxFalls === 0 ? '<span class="bad">🌊 빠지면 실패!</span>' : `<span class="${left <= 0 ? 'bad' : ''}">🌊 남은 기회 ${Math.max(0, left)}</span>`);
-  } else parts.push(`🌊 빠짐 ${player.falls}회`);
+    parts.push(`<span class="${left <= 0 ? 'bad' : ''}">🌊 바다에 빠져도 되는 기회 ${Math.max(0, left)}번 남음</span>`);
+  }
   if (R.rival) parts.push('🏁 1등으로 도착!');
   $('stageInfo').innerHTML = parts.join('<br>');
 }
@@ -683,7 +708,6 @@ function updatePillar() {
 }
 function updatePillarPos() { const c = game.cps[game.nextCp]; if (c && c.monster) world.pillar.position.copy(cpCenter(game.nextCp, _c)); }
 
-// 7·17. 관문 판정: 줄(z)을 어디로든 넘으면 통과
 function checkGate(prev, cur) {
   const i = game.nextCp; if (i >= game.cps.length) return;
   const c = game.cps[i];
@@ -724,6 +748,7 @@ function respawnPoint() {
 function doRespawn() {
   const r = respawnPoint();
   player.place(r.x, r.y, r.z, r.yaw);
+  game.iceBreak = false;
   chaser.relocate(player.pos, player.yaw, 38);
   chinatown.closeQuiz(true);
   updateCamera(0, true);
@@ -752,6 +777,7 @@ function lapComplete() {
   centerMsg(`🔁 ${game.laps}바퀴 완주! +1000<small>등대가 반짝! 다음 바다: ${C.icon} ${C.name} — 점점 빨라져요</small>`, 2.6);
   game.nextCp = 0; game.lastCp = -1; buildCpBar(); updatePillar();
   player.place(START.x, START.y + 0.5, START.z, START.yaw);
+  game.iceBreak = false;
   updateCamera(0, true);
   chaser.speed0 = Math.min(24, chaser.speed0 + 1.2); chaser.max = Math.min(30, chaser.max + 0.8);
   chaser.relocate(player.pos, player.yaw, 45);
@@ -858,7 +884,7 @@ function showResult(r) {
       diffEl.textContent = goalOk ? `목표 시간 ${R.goal}초 안에 도착! ` + (r.stars === 3 ? '게다가 한 번도 안 빠졌어요 ✨' : '(안 빠지면 ★★★)') : `목표 시간 ${R.goal}초보다 ${(r.time - R.goal).toFixed(1)}초 늦었어요 (★★ 도전!)`;
       diffEl.classList.add(goalOk ? 'good' : 'bad');
       let extra = r.save.prevBest === null ? '첫 클리어!' : (r.save.newBest ? `이 단계 최고 기록 경신! (이전 ${fmt(r.save.prevBest)})` : `이 단계 최고 기록 ${fmt(r.save.prevBest)}`);
-      extra += `<br>🌊 물에 빠진 횟수 ${player.falls}회` + (R.shards.length ? ` · ✨ 등불 조각 ${R.shards.length}개 모음` : '');
+      extra += `<br>🌊 물에 빠진 횟수 ${player.falls}회 (★★★는 한 번도 안 빠져야 받아요)` + (R.shards.length ? ` · ✨ 등불 조각 ${R.shards.length}개 모음` : '');
       if (R.stage < STAGE_COUNT) extra += `<br>🔓 다음 단계 열림: <b>STAGE ${R.stage + 1}</b> · ${makeStage(R.stage + 1).title}`;
       $('resExtra').innerHTML = extra;
     } else {
@@ -882,7 +908,7 @@ function showResult(r) {
       else if (d === 0) diffEl.textContent = '개인 최고 기록과 똑같아요! (±0.00초)';
       else { diffEl.textContent = `개인 최고 기록(${fmt(r.rec.prevBest)})보다 +${d.toFixed(2)}초`; diffEl.classList.add('bad'); }
     }
-    let extra = r.express ? '💧 도전 <b>‘보송보송’ 달성!</b> 한 번도 물에 빠지지 않았어요.' : `🌊 물에 빠진 횟수: ${player.falls}회`;
+    let extra = r.express ? '💧 도전 <b>‘보송보송’ 달성!</b> 한 번도 물에 빠지지 않았어요.' : `🌊 물에 빠진 횟수: ${player.falls}회 (한 번도 안 빠지면 💧보송보송 배지!)`;
     if (r.rec.rank) extra += `<br>🏆 개인 기록 TOP 5 중 <b>${r.rec.rank}위</b> · 메뉴의 랭킹 TOP 20에서 친구들과 비교해요!`;
     $('resExtra').innerHTML = extra;
     let h = '<tr><th>순위</th><th>기록</th><th>모드</th><th>날짜</th></tr>';
@@ -916,18 +942,18 @@ function renderOnlineResults() {
   el.innerHTML = h;
 }
 function stageTip(R, reason) {
-  if (reason.includes('바다')) return '부두 가장자리의 하얀 거품 선 너머는 바다예요. 떨어질 것 같으면 근처 배 위로 착지하세요!';
-  if (reason.includes('라이벌')) return 'Q 드리프트로 니트로를 모으고, 라이벌에게 부딪혀 밀어내 보세요! 꼬리 캐터펄트 지름길도 있어요.';
-  if (R.shards.length) return '나침반의 ✨와 미니맵의 노란 별이 등불 조각이에요. 🧲 자석 아이템도 도움이 돼요.';
-  if (R.route !== 'classic') return '🚩 루트 관문을 놓치면 나침반의 🎯을 따라 되돌아가요.';
+  if (reason.includes('바다')) return '부두 가장자리의 하얀 거품 선 너머는 바다예요. 떨어질 것 같으면 근처 배 위로 착지하거나 🛡️보호막 아이템을 미리 써 두세요!';
+  if (reason.includes('라이벌')) return 'Q 드리프트로 니트로를 모으고, 라이벌에게 부딪혀 밀어내 보세요! 🍌바나나를 뒤에 떨어뜨리는 것도 좋아요.';
+  if (R.shards.length) return '오른쪽 위 지도의 ✨가 등불 조각이에요. 🧲 자석 아이템도 도움이 돼요.';
+  if (R.route !== 'classic') return '🚩 루트 관문을 놓치면 빛기둥과 지도의 주황 동그라미를 따라 되돌아가요.';
   return '부스터 패드, 드리프트 니트로, 고리 와이어, ❓아이템으로 시간을 줄여 보세요.';
 }
 
 function pause() {
   if (game.state !== 'racing' && game.state !== 'countdown') return;
-  if (game.mode === 'online') { toast('온라인 경주는 멈출 수 없어요! (끝내려면 🏠)', 2); return; }
+  if (game.mode === 'online') { toast('온라인 경주는 멈출 수 없어요! (조작법은 ❔, 끝내려면 🏠)', 2.2); return; }
   game.paused = true; game.quitConfirm = false;
-  $('pauseTitle').textContent = '일시정지'; $('pauseText').textContent = 'Enter 계속하기 · Esc 끝내기';
+  $('pauseTitle').textContent = '일시정지'; $('pauseText').textContent = 'Enter 계속하기 · Esc 끝내기 · 아래에서 조작법과 아이템 도감을 확인해요';
   show('pause', true); holdWire();
 }
 function askQuit() {
@@ -945,7 +971,7 @@ function quitRace() {
   enterMenu();
 }
 
-// ---------- 입력 (방향키 + 한글 자판 상태에서도 동작) ----------
+// ---------- 입력 ----------
 const keyMap = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
 const keyByChar = { 'w': 'up', 'ㅈ': 'up', 's': 'down', 'ㄴ': 'down', 'a': 'left', 'ㅁ': 'left', 'd': 'right', 'ㅇ': 'right' };
 function dirOf(e) { return keyMap[e.code] || keyByChar[String(e.key || '').toLowerCase()] || null; }
@@ -956,13 +982,15 @@ window.addEventListener('keydown', (e) => {
   const racing = game.state === 'racing' || game.state === 'countdown';
   const dir = dirOf(e);
   if (dir) { input[dir] = true; if (racing || game.state === 'finished') e.preventDefault(); }
-  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) input.jumpPressed = true; }
+  if (e.code === 'Space') { e.preventDefault(); input.jumpHeld = true; if (!e.repeat) input.jumpPressed = true; }
   if (codeIs(e, 'KeyE', ['e', 'ㄷ'])) { if (racing) e.preventDefault(); if (!e.repeat) wireDown('key'); }
   if (codeIs(e, 'KeyQ', ['q', 'ㅂ'])) { if (racing) e.preventDefault(); input.drift = true; }
   if (codeIs(e, 'KeyF', ['f', 'ㄹ'])) { if (racing) e.preventDefault(); if (!e.repeat) input.nitroPressed = true; }
   if (codeIs(e, 'KeyC', ['c', 'ㅊ'])) { if (racing) e.preventDefault(); if (!e.repeat) useItem(); }
+  if (codeIs(e, 'KeyX', ['x', 'ㅌ'])) { if (racing) e.preventDefault(); if (!e.repeat) selectNextItem(); }
+  if (codeIs(e, 'KeyH', ['h', 'ㅗ']) && !e.repeat) { if (racing) e.preventDefault(); openHelp(); }
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'ControlLeft' || e.code === 'ControlRight') && racing && !e.repeat && !game.shiftTold) {
-    game.shiftTold = true; hint('드리프트는 Q, 니트로는 F, 아이템은 C예요!', 2.5);
+    game.shiftTold = true; hint('드리프트는 Q, 니트로는 F, 아이템은 C(고르기 X)예요! (H: 조작법)', 2.5);
   }
   const qm = /^(Digit|Numpad)([1-4])$/.exec(e.code);
   if (qm && chinatown && chinatown.quiz.open) { e.preventDefault(); chinatown.answer(Number(qm[2]) - 1); }
@@ -984,17 +1012,17 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   const dir = dirOf(e); if (dir) input[dir] = false;
   if (keyMap[e.code]) input[keyMap[e.code]] = false;
+  if (e.code === 'Space') input.jumpHeld = false;
   if (codeIs(e, 'KeyE', ['e', 'ㄷ'])) wireUp('key');
   if (codeIs(e, 'KeyQ', ['q', 'ㅂ'])) input.drift = false;
 });
 window.addEventListener('blur', () => {
-  for (const k of ['up', 'down', 'left', 'right', 'wire', 'drift']) input[k] = false;
+  for (const k of ['up', 'down', 'left', 'right', 'wire', 'drift', 'jumpHeld']) input[k] = false;
   wireSrc.key = false; wireSrc.mouse = false; wireSrc.touch = false;
   holdWire();
   if (game.state === 'racing' && !game.paused && game.mode !== 'online') pause();
 });
 
-// 마우스: 고리가 보이면 클릭 = 와이어, 아니면 드래그 = 시점 360° 회전 (오른쪽 버튼은 언제나 시점)
 const orbit = { yaw: 0, pitch: 0.24, zoom: 1, idle: 10, drag: null };
 function orbitBy(dx, dy, k = 0.005) { orbit.yaw -= dx * k; orbit.pitch = clamp(orbit.pitch + dy * k, -0.12, 1.25); orbit.idle = 0; }
 canvas.addEventListener('pointerdown', (e) => {
@@ -1024,7 +1052,7 @@ window.addEventListener('contextmenu', (e) => { if (game.state === 'racing' || g
 
 function onTouchButton(name, down) {
   sfx.init();
-  if (name === 'jump') { if (down) input.jumpPressed = true; }
+  if (name === 'jump') { input.jumpHeld = down; if (down) input.jumpPressed = true; }
   else if (name === 'nitro') { if (down) input.nitroPressed = true; }
   else if (name === 'item') { if (down) useItem(); }
   else if (name === 'pause') { if (down) { if (game.paused) resume(); else pause(); } }
@@ -1032,7 +1060,8 @@ function onTouchButton(name, down) {
   else if (name === 'wire') { if (down) wireDown('touch'); else wireUp('touch'); }
 }
 
-let currentTarget = null;
+// ---------- 와이어 (3. 50m 안의 고리만) ----------
+let currentTarget = null, targetDist = 0, farRing = null, farDist = 0;
 function holdWire() { if (player && player.wire) player.wire.auto = true; }
 function wireDown(src) {
   const was = input.wire; wireSrc[src] = true; input.wire = true;
@@ -1043,36 +1072,41 @@ function wireUp(src) {
   wireSrc[src] = false; input.wire = wireSrc.key || wireSrc.mouse || wireSrc.touch;
   if (!input.wire && player && player.wire) player.detach();
 }
-// 10. 날아가는 중에는 키를 누르고 있어도 옆 고리에 저절로 걸리지 않는다
 function tryAttach(fromPress) {
   if (game.state !== 'racing' || game.paused || !player || player.state !== 'ride' || player.wire) return;
   if (!fromPress && (player.assist > 0 || player.time - player.lastRelease < 0.6)) return;
   if (currentTarget) player.attach(currentTarget);
-  else if (fromPress) hint('노란 고리가 화면에 보일 때 E (또는 클릭)!', 1.5);
+  else if (fromPress) {
+    if (farRing) hint(`🪢 고리가 너무 멀어요 (${Math.round(farDist)}m) — ${Math.round(player.wireRange)}m 안으로 가까이 가요!`, 2);
+    else hint('노란 고리가 화면에 보일 때 E (또는 클릭)!', 1.5);
+  }
 }
-
 function findTarget() {
+  farRing = null;
   if (game.state !== 'racing' || player.state !== 'ride' || player.wire || player.freeze > 0 || player.hold) return null;
-  let best = null, bestScore = Infinity; const range = player.wireRange;
+  let best = null, bestScore = Infinity, farScore = Infinity;
+  const range = player.wireRange;
   for (const r of world.rings) {
     if (r.broken) continue;
     const dist = r.pos.distanceTo(player.pos);
-    if (dist > range || dist < 3) continue;
+    if (dist < 3 || dist > 110) continue;
     _proj.copy(r.pos).project(camera);
     if (_proj.z > 1) continue;
     const e = (_proj.x / 0.8) ** 2 + ((_proj.y - 0.1) / 0.95) ** 2;
     if (e > 1) continue;
     const score = e + dist / 220;
-    if (score < bestScore) { bestScore = score; best = r; }
+    if (dist <= range) { if (score < bestScore) { bestScore = score; best = r; targetDist = dist; } }
+    else if (score < farScore) { farScore = score; farRing = r; farDist = dist; }
   }
+  if (best) farRing = null;
   return best;
 }
 
-// ---------- 21. 아이템 (상자를 먹으면 크게 알려 줌) ----------
+// ---------- 아이템 (5개까지 보관, 골라서 사용) ----------
 const ITEM_ICONS = Object.values(ITEM_DEFS).map((d) => d.icon);
 const itemPop = { t: 0, spin: 0, id: null, first: false };
 function showItemPop(id, first) {
-  itemPop.t = first ? 4.2 : 2.6; itemPop.spin = 0.6; itemPop.id = id; itemPop.first = first;
+  itemPop.t = first ? 3.2 : 1.6; itemPop.spin = 0.35; itemPop.id = id; itemPop.first = first;
   const el = $('itemPop');
   el.querySelector('.ip-icon').textContent = ITEM_ICONS[0];
   el.querySelector('.ip-name').textContent = '❓ 무엇이 나올까…';
@@ -1092,21 +1126,18 @@ function tickItemPop(dt) {
       el.querySelector('.ip-icon').textContent = d.icon;
       el.querySelector('.ip-name').textContent = d.name + ' 획득!';
       el.querySelector('.ip-desc').textContent = d.desc;
-      const how = COARSE ? '📱 오른쪽 <b>🎁 아이템</b> 버튼으로 사용!' : '<kbd>C</kbd> 키를 눌러 사용!';
-      el.querySelector('.ip-key').innerHTML = how + (itemPop.first ? '<br><small>❓무지개 상자 = 아이템 상자! 왼쪽 아래 🎁 칸에 2개까지 들어가요</small>' : '');
+      const how = COARSE ? '화면 위 아이템 칸을 터치해서 사용!' : '<kbd>C</kbd> 또는 화면 위 칸 클릭으로 사용!';
+      el.querySelector('.ip-key').innerHTML = how + (itemPop.first ? '<br><small>❓무지개 상자 = 아이템 상자! 5개까지 모을 수 있어요 (X로 고르기)</small>' : '');
     }
   }
   if (itemPop.t <= 0) el.classList.remove('show');
 }
-function updateItemHud(pop) {
-  const a = player.items; const s1 = $('itemSlot1'), s2 = $('itemSlot2');
-  s1.textContent = a[0] ? ITEM_DEFS[a[0]].icon : '❓';
-  s1.classList.toggle('empty', !a[0]);
-  s2.textContent = a[1] ? ITEM_DEFS[a[1]].icon : '';
-  s2.classList.toggle('empty', !a[1]);
-  $('itemName').textContent = a[0] ? `${ITEM_DEFS[a[0]].name} — ${ITEM_KEY}로 사용` : '비어 있음 · ❓상자를 지나가 봐요';
-  $('itemBox').classList.toggle('has', !!a[0]);
-  if (pop) { s1.classList.remove('pop'); void s1.offsetWidth; s1.classList.add('pop'); }
+function selectNextItem() {
+  if (game.state !== 'racing' || !player.items.length) return;
+  game.itemSel = (game.itemSel + 1) % player.items.length;
+  sfx.click();
+  const d = ITEM_DEFS[player.items[game.itemSel]];
+  toast(`🎁 ${d.icon} ${d.name} 골랐어요 — ${d.desc}`, 1.4);
 }
 function gullTarget() {
   const i = game.nextCp;
@@ -1118,10 +1149,19 @@ function gullTarget() {
   if (player.pos.z > -640) return { x: 12, y: 22, z: -648 };
   return { x: 0, y: 40, z: -692 };
 }
-function useItem() {
-  if (game.state !== 'racing' || game.paused || player.state !== 'ride' || player.freeze > 0 || player.hold) return;
-  if (!player.items.length) { toast(`🎁 아이템이 없어요! 길 위의 ❓무지개 상자를 지나가 보세요`, 1.8); return; }
-  const id = player.items.shift(); sfx.itemUse(); game.itemIdle = 0;
+// idx를 주면 그 칸의 아이템, 없으면 고른 아이템을 쓴다
+function useItem(idx) {
+  if (game.state !== 'racing' || game.paused || player.state !== 'ride' || player.hold) return;
+  if (player.freeze > 0) { hint('❄ 얼어 있는 동안은 아이템을 못 써요! Space 연타로 탈출', 1.5); return; }
+  if (!player.items.length) { toast('🎁 아이템이 없어요! 길 위의 ❓무지개 상자를 지나가 보세요', 1.8); return; }
+  let i = idx === undefined ? game.itemSel : idx;
+  if (i >= player.items.length) {
+    if (idx !== undefined) { toast('빈 칸이에요 — ❓무지개 상자를 지나가면 채워져요', 1.4); return; }
+    i = 0;
+  }
+  const id = player.items.splice(i, 1)[0];
+  if (game.itemSel >= player.items.length) game.itemSel = Math.max(0, player.items.length - 1);
+  sfx.itemUse(); game.itemIdle = 0;
   switch (id) {
     case 'rocket': player.rocketOn(2.6); break;
     case 'jump': player.superJump(); break;
@@ -1143,22 +1183,23 @@ function useItem() {
     case 'jjajang': player.fillNitro(); break;
     default: break;
   }
-  toast(`${ITEM_DEFS[id].icon} ${ITEM_DEFS[id].name} 사용!`, 1.4);
-  updateItemHud(false);
+  toast(`${ITEM_DEFS[id].icon} ${ITEM_DEFS[id].name} 사용! — ${ITEM_DEFS[id].desc}`, 1.6);
 }
 function checkItemsAndBananas() {
   if (items.enabled) {
     const p = items.takeBox(player.pos, player.giant > 0 ? 4.5 : 2.8);
     if (p) {
       glowFx.burst(p.x, p.y, p.z, 40, [0xff6ad5, 0xffd24a, 0x4ff3e3], 9, 0.9, 0.4, 3);
-      if (player.items.length < 2) {
+      if (player.items.length < MAX_ITEMS) {
         const behind = (bots.length || remotes.size) ? rankList().findIndex((x) => x.me) > 0 : false;
-        const id = rollItem(behind); player.items.push(id);
+        const chinatownMap = !!(CHAPTERS[game.chapterIdx] && CHAPTERS[game.chapterIdx].chinatown);
+        const id = rollItem(behind, chinatownMap);
+        player.items.push(id);
         sfx.itemGet(); showItemPop(id, !game.itemTold); game.itemTold = true; game.itemIdle = 0;
-        updateItemHud(true);
+        if (hudExtra) hudExtra.popSlot(player.items.length - 1);
       } else {
         player.boost = Math.max(player.boost, 0.8); sfx.miniBoost();
-        toast(`🎁 아이템 칸이 꽉 찼어요! 대신 미니 부스터 💨 (${ITEM_KEY}로 아이템을 먼저 써요)`, 2.4);
+        toast(`🎁 아이템 칸(${MAX_ITEMS}개)이 꽉 찼어요! 대신 미니 부스터 💨 — ${ITEM_KEY}로 먼저 써요`, 2.2);
       }
     }
   }
@@ -1201,7 +1242,7 @@ function collectShard(s) {
   updateStageInfo();
 }
 
-// ---------- 14. 밀치기 ----------
+// ---------- 밀치기 ----------
 function pushCollisions() {
   if (player.state !== 'ride') return;
   const R = 1.3 * (player.giant > 0 ? 1.8 : 1);
@@ -1233,11 +1274,13 @@ function onQuizResult(ok, ph) {
     toast(`🥶 Bú duì~ 정답은 “${ph.ko}” — ${t}초 꽁꽁!`, 2.6);
   }
 }
+// 4. 유령에게 잡히면 3초 얼음 — Space(⬆) 연타로 빨리 깰 수 있다
 function onCaught() {
   sfx.caught(); game.shake = 1.2;
   player.freezeFor(3);
+  game.iceBreak = true;
   if (game.rules.endless) game.penalty += 150;
-  centerMsg('👻 잡혔다!<small>3초 동안 꽁꽁… 유령이 잠깐 물러나요</small>', 2);
+  centerMsg(`👻 잡혔다!<small>${COARSE ? '⬆ 버튼' : 'Space'}를 연타해서 얼음을 깨요!</small>`, 2);
   glowFx.burst(player.pos.x, player.pos.y + 1.5, player.pos.z, 60, [0x8a3aff, 0x3a1050, 0xff3050], 9, 1, 0.5, 3);
 }
 
@@ -1297,17 +1340,31 @@ function simStep(h) {
   game.raceTime += h; game.monsterT += h;
   if (game.monsterT > 290) { game.monsterT = 0; monster.setSchedule(game.rules.monster); }
   monster.update(game.monsterT, h);
+  // 얼음 깨기: 얼어 있는 동안 Space를 누를 때마다 0.35초씩 줄어든다
+  if (game.iceBreak && player.freeze > 0 && input.jumpPressed) {
+    player.freeze = Math.max(0, player.freeze - 0.35);
+    sfx.click();
+    glowFx.burst(player.pos.x, player.pos.y + 1.4, player.pos.z, 12, [0xbfefff, 0xffffff], 6, 0.5, 0.3, 6);
+    if (player.freeze <= 0) { game.iceBreak = false; toast('❄ 얼음 탈출! 달려요!', 1.4); }
+  }
+  if (player.freeze <= 0) game.iceBreak = false;
   _prev.copy(player.pos);
   const wasState = player.state;
   player.step(h, input, env);
   input.jumpPressed = false; input.nitroPressed = false;
+  // 점프 꾹: 누르고 있는 동안 위로 오르는 힘이 오래가서 최대 약 2배 높이
+  if (player.grounded) game.jumpHoldT = 0;
+  else if (input.jumpHeld && player.state === 'ride' && !player.wire && player.assist <= 0 && player.vel.y > 0 && game.jumpHoldT < 0.5) {
+    player.vel.y += 32 * 0.55 * h;
+    game.jumpHoldT += h;
+  }
   if (wasState === 'ride' && player.state === 'ride') {
     const d = Math.hypot(player.pos.x - _prev.x, player.pos.z - _prev.z); if (d < 2) game.dist += d;
     checkGate(_prev, player.pos); checkShards(h); checkItemsAndBananas();
   }
   if (player.state === 'ride' && player.grounded && player.ground.col && player.ground.col.tag === 'finish') {
     const left = shardsLeft();
-    if (game.nextCp < game.cps.length) { if (game.hintTimer <= 0) hint(`먼저 ${game.cps[game.nextCp].name}을(를) 지나야 해요! 나침반 🎯을 따라가요`, 2.2); }
+    if (game.nextCp < game.cps.length) { if (game.hintTimer <= 0) hint(`먼저 ${game.cps[game.nextCp].name}을(를) 지나야 해요! 빛기둥을 따라가요`, 2.2); }
     else if (game.rules.endless) { lapComplete(); return; }
     else if (left > 0) { if (game.hintTimer <= 0) hint(`✨ 등불 조각 ${left}개를 더 모아야 불을 켤 수 있어요!`, 2.2); }
     else { finishRace(); return; }
@@ -1323,8 +1380,12 @@ function simStep(h) {
 function handlePlayerEvents() {
   for (const e of player.events) {
     switch (e.type) {
-      case 'jump': case 'superJump': sfx.jump(); break;
-      case 'jump2': sfx.jump(); glowFx.burst(player.pos.x, player.pos.y + 0.3, player.pos.z, 16, [0x9be7ff, 0xffffff], 5, 0.5, 0.3, 2); break;
+      case 'jump':
+        sfx.jump(); game.jumpHoldT = 0;
+        if (!game.jumpTold) { game.jumpTold = true; hint(COARSE ? '💡 ⬆ 버튼을 꾹 누르면 더 높이 뛰어요!' : '💡 Space를 꾹 누르면 더 높이 뛰어요!', 2.6); }
+        break;
+      case 'superJump': sfx.jump(); break;
+      case 'jump2': sfx.jump(); game.jumpHoldT = 0; glowFx.burst(player.pos.x, player.pos.y + 0.3, player.pos.z, 16, [0x9be7ff, 0xffffff], 5, 0.5, 0.3, 2); break;
       case 'land':
         sfx.land(e.impact);
         if (e.impact > 14) { game.shake = Math.min(1.2, e.impact * 0.03); splashFx.burst(player.pos.x, player.pos.y + 0.2, player.pos.z, 14, [0xd8cbb0, 0xffffff], 5, 0.6, 0.35, 6); }
@@ -1333,9 +1394,9 @@ function handlePlayerEvents() {
       case 'wire': sfx.wire(); break;
       case 'release': sfx.release(); break;
       case 'boost': sfx.boost(); game.shake = 0.3; break;
-      case 'nitro': sfx.nitro(); game.shake = 0.5; toast('🔥 니트로!', 1.2); break;
+      case 'nitro': sfx.nitro(); game.shake = 0.5; toast('🔥 니트로! 2초 슈퍼 가속', 1.2); break;
       case 'rocket': sfx.nitro(); game.shake = 0.5; break;
-      case 'nitroGet': sfx.gauge(); toast('🔥 니트로 충전! (F로 사용)', 1.4); break;
+      case 'nitroGet': sfx.gauge(); toast('🔥 니트로 충전! (F로 2초 가속)', 1.4); break;
       case 'miniBoost': case 'landBoost': sfx.miniBoost(); break;
       case 'dash': sfx.boost(); game.shake = 0.4; break;
       case 'gull': sfx.gull(); break;
@@ -1345,13 +1406,13 @@ function handlePlayerEvents() {
       case 'slip': sfx.slip(); toast('🍌 미끄덩~!', 1.2); break;
       case 'freeze': sfx.freeze(); break;
       case 'seaSkip': sfx.seaSkip(); splashFx.splash(player.pos.x, 0.3, player.pos.z, 30, 1); toast('🐧 퐁! 물수제비로 탈출!', 1.8); break;
-      case 'shieldSave': sfx.shield(); splashFx.splash(player.pos.x, 0.3, player.pos.z, 30, 1); toast('🫧 방울 보호막이 구해 줬어요!', 1.8); break;
+      case 'shieldSave': sfx.shield(); splashFx.splash(player.pos.x, 0.3, player.pos.z, 30, 1); toast('🛡️ 보호막이 구해 줬어요!', 1.8); break;
       case 'catapult': sfx.swoosh(); sfx.roar(); centerMsg('🦎 꼬리 캐터펄트!<small>크레인 지름길로!</small>', 1.4); game.shake = 1; break;
       case 'flung': sfx.roar(); toast('으악! 두둥이 튕겨냈다!', 1.8); game.shake = 1.2; break;
       case 'splash': {
         sfx.splash(); splashFx.splash(player.pos.x, 0.3, player.pos.z, 50, 1.2); game.shake = 0.6;
         chinatown.closeQuiz(true); player.hold = false;
-        $('express').classList.add('fail'); $('express').textContent = `💧 보송보송 실패 (물에 빠짐 ${player.falls}회)`;
+        $('express').classList.add('fail'); $('express').textContent = `💧 보송보송 실패 (빠짐 ${player.falls}회) · 기록에는 상관없어요`;
         updateStageInfo();
         if (game.mode === 'stage' && player.falls > game.rules.maxFalls) {
           stageFail(game.rules.maxFalls === 0 ? '바다에 빠지면 안 되는 단계예요' : `바다에 ${player.falls}번 빠졌어요 (허용 ${game.rules.maxFalls}번)`);
@@ -1386,11 +1447,17 @@ function handleMonsterEvents() {
 }
 function bigSplash() { for (let i = 4; i < monster.N; i += 6) splashFx.splash(monster.P[i * 3] + (Math.random() - 0.5) * 16, 0.4, monster.P[i * 3 + 2], 18, 1.6); }
 
-// ---------- 미니맵 (북쪽이 위, 나를 따라 움직임) ----------
+// ---------- 미니맵 (북쪽이 위, 나를 따라 움직임, 동서남북 표시) ----------
 const mm = $('minimap').getContext('2d');
 const MM_TAGS = new Set(['pier', 'ramp', 'quay', 'plaza', 'eastpier', 'npier', 'breakwater', 'brkpad', 'islet', 'land', 'boat', 'boatcabin', 'startpad', 'cranedeck', 'finish', 'tent', 'barricade']);
 let mmShapes = null;
 const mmView = { x: 0, z: 0, init: false };
+function mmLabel(g, text, x, y, color) {
+  g.fillStyle = 'rgba(15,12,35,0.8)';
+  g.fillRect(x - 17, y - 9, 34, 18);
+  g.fillStyle = color;
+  g.fillText(text, x, y + 1);
+}
 function drawMinimap() {
   const g = mm, W = 200, H = 260, s = 0.6;
   if (!mmShapes) mmShapes = colliders.list.filter((c) => MM_TAGS.has(c.tag));
@@ -1398,7 +1465,7 @@ function drawMinimap() {
   const tx = player.pos.x + f.x * 40, tz = player.pos.z + f.z * 40;
   if (!mmView.init) { mmView.x = tx; mmView.z = tz; mmView.init = true; }
   mmView.x += (tx - mmView.x) * 0.08; mmView.z += (tz - mmView.z) * 0.08;
-  const mx = (W / 2 - 20) / s, mz = (H / 2 - 20) / s;
+  const mx = (W / 2 - 24) / s, mz = (H / 2 - 24) / s;
   mmView.x = clamp(mmView.x, player.pos.x - mx, player.pos.x + mx);
   mmView.z = clamp(mmView.z, player.pos.z - mz, player.pos.z + mz);
   const X = (x) => W / 2 + (x - mmView.x) * s, Y = (z) => H / 2 + (z - mmView.z) * s;
@@ -1425,10 +1492,10 @@ function drawMinimap() {
   for (const b of items.boxes) if (b.active && b.base) { g.fillStyle = '#ff8ae8'; g.fillRect(X(b.base.x) - 2, Y(b.base.z) - 2, 4, 4); }
   const c = cpCenter(game.nextCp, _tmp);
   let cx = X(c.x), cy = Y(c.z);
-  const out = cx < 10 || cx > W - 10 || cy < 10 || cy > H - 10;
+  const out = cx < 24 || cx > W - 24 || cy < 24 || cy > H - 24;
   if (out) {
     const ang = Math.atan2(cy - H / 2, cx - W / 2);
-    cx = clamp(cx, 12, W - 12); cy = clamp(cy, 12, H - 12);
+    cx = clamp(cx, 26, W - 26); cy = clamp(cy, 26, H - 26);
     g.save(); g.translate(cx, cy); g.rotate(ang); g.fillStyle = '#ffb347';
     g.beginPath(); g.moveTo(9, 0); g.lineTo(-5, -6); g.lineTo(-5, 6); g.closePath(); g.fill(); g.restore();
   } else {
@@ -1440,27 +1507,11 @@ function drawMinimap() {
   g.save(); g.translate(X(player.pos.x), Y(player.pos.z)); g.rotate(-player.yaw);
   g.fillStyle = '#ffffff'; g.strokeStyle = '#ff6a3a'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(0, -8); g.lineTo(5.5, 6); g.lineTo(0, 3); g.lineTo(-5.5, 6); g.closePath(); g.fill(); g.stroke(); g.restore();
-  g.fillStyle = 'rgba(15,12,35,0.75)'; g.fillRect(W / 2 - 22, 3, 44, 18);
-  g.fillStyle = '#ff6a6a'; g.font = '13px "Jua", sans-serif'; g.fillText('북 ▲', W / 2, 12);
-}
-
-function drawCompass() {
-  const cf = camera.getWorldDirection(_a);
-  const heading = headingOf(cf.x, cf.z);
-  const facing = headingOf(-Math.sin(player.yaw), -Math.cos(player.yaw));
-  const marks = [];
-  const c = cpCenter(game.nextCp, _b);
-  const finishNext = game.nextCp >= game.cps.length;
-  marks.push({ deg: bearingTo(player.pos, c), icon: finishNext ? '🗼' : '🎯', color: '#ffd24a', dist: Math.hypot(c.x - player.pos.x, c.z - player.pos.z), main: true });
-  if (!finishNext) marks.push({ deg: bearingTo(player.pos, { x: LIGHTHOUSE.x, z: LIGHTHOUSE.z }), icon: '🗼', color: '#ff9f43' });
-  let best = null, bd = Infinity;
-  for (const s of ext.shards) {
-    if (s.got) continue;
-    const d = (s.pos.x - player.pos.x) ** 2 + (s.pos.z - player.pos.z) ** 2;
-    if (d < bd) { bd = d; best = s; }
-  }
-  if (best) marks.push({ deg: bearingTo(player.pos, best.pos), icon: '✨', color: '#fff2a8' });
-  compass.draw(heading, facing, marks);
+  g.font = '12px "Jua", sans-serif';
+  mmLabel(g, '북 ▲', W / 2, 12, '#ff6a6a');
+  mmLabel(g, '남 ▼', W / 2, H - 12, '#ffffff');
+  mmLabel(g, '◀ 서', 20, H / 2, '#ffffff');
+  mmLabel(g, '동 ▶', W - 20, H / 2, '#ffffff');
 }
 
 function rankList() {
@@ -1496,27 +1547,32 @@ function updateHud(dt) {
   }
   $('speed').textContent = Math.round(player.speed * 3.6);
   $('boostBar').firstElementChild.style.width = clamp(player.boost / 2, 0, 1) * 100 + '%';
-  const nm = player.st.nitroMax;
-  $('nitroIcons').innerHTML = '🔥'.repeat(player.nitro) + '<span class="off">' + '🔥'.repeat(Math.max(0, nm - player.nitro)) + '</span>';
-  $('gaugeBar').firstElementChild.style.width = clamp(player.gauge, 0, 1) * 100 + '%';
-  const lock = $('lock');
-  if (currentTarget) {
-    _proj.copy(currentTarget.pos).project(camera);
+  // 5. 화면 위 가운데 아이템 바 (아이템 5칸 + 니트로 + 드리프트)
+  hudExtra.renderInv({ items: player.items, sel: game.itemSel, nitro: player.nitro, nitroMax: player.st.nitroMax, gauge: player.gauge, drifting: player.drifting, touch: document.body.classList.contains('touch') });
+  // 고리 표시: 걸 수 있으면 노란 표시 + 거리, 너무 멀면 회색
+  const lock = $('lock'); const lockText = lock.querySelector('span');
+  const lr = currentTarget || farRing;
+  if (lr && st === 'racing') {
+    _proj.copy(lr.pos).project(camera);
     lock.style.left = ((_proj.x + 1) / 2 * window.innerWidth) + 'px';
     lock.style.top = ((1 - _proj.y) / 2 * window.innerHeight) + 'px';
-    lock.classList.add('show'); $('crosshair').classList.add('on');
-  } else { lock.classList.remove('show'); $('crosshair').classList.remove('on'); }
+    lock.classList.add('show');
+    lock.classList.toggle('far', !currentTarget);
+    if (lockText) lockText.textContent = currentTarget ? (COARSE ? '🪢 ' : 'E · ') + Math.round(targetDist) + 'm' : '🚫 ' + Math.round(farDist) + 'm 너무 멀어요';
+  } else lock.classList.remove('show');
+  $('crosshair').classList.toggle('on', !!currentTarget);
   $('crosshair').style.display = player.wire ? 'none' : '';
   if (st === 'racing' && player.state === 'ride' && game.hintTimer <= 0) {
     const gq = player.ground.monster;
     const nc = game.cps[game.nextCp];
     let h = '';
-    if (player.hold || player.assist > 0) h = '';
+    if (game.iceBreak && player.freeze > 0) h = `❄ ${COARSE ? '⬆ 버튼' : 'Space'} 연타로 얼음 깨기! (남은 ${player.freeze.toFixed(1)}초)`;
+    else if (player.hold || player.assist > 0) h = '';
     else if (player.wire && player.wire.auto) h = '자동으로 날아가는 중! 청록 원에 착지해요';
     else if (player.wire) h = 'A/D 방향 · W 흔들기 · 손을 떼면 바라보는 쪽으로 발사!';
-    else if (nc && nc.gate && player.pos.z < nc.center[2] - 30) h = `🔙 ${nc.name}을(를) 놓쳤어요! 나침반 🎯을 따라 돌아가요`;
+    else if (nc && nc.gate && player.pos.z < nc.center[2] - 30) h = `🔙 ${nc.name}을(를) 놓쳤어요! 빛기둥을 따라 돌아가요`;
     else if (gq && gq.onTail && monster.state.phase === 'tailSwing' && gq.tailF > 0.45) h = '지금 Space! 꼬리 캐터펄트 →';
-    else if (currentTarget) h = COARSE ? '🪢 와이어 버튼 톡! → 자동 비행' : 'E 톡! (또는 클릭) → 청록 원으로 자동 비행';
+    else if (currentTarget) h = COARSE ? `🪢 와이어 버튼 톡! (${Math.round(targetDist)}m) → 자동 비행` : `E 톡! (${Math.round(targetDist)}m) → 청록 원으로 자동 비행`;
     $('hint').textContent = h;
     $('hint').classList.toggle('show', !!h);
   }
@@ -1534,9 +1590,8 @@ function updateHud(dt) {
   } else $('dangerVignette').style.opacity = 0;
   $('frost').classList.toggle('show', player.freeze > 0);
   drawMinimap();
-  drawCompass();
   const fast = player.speed > 30 || player.boost > 0;
-  $('speedlines').style.opacity = fast ? Math.min(0.9, (player.speed - 24) / 20 + (player.boost > 0 ? 0.3 : 0)) : 0;
+  $('speedlines').style.opacity = fast ? Math.min(0.9, (player.speed - 18) / 20 + (player.boost > 0 ? 0.3 : 0)) : 0;
 }
 
 function tickTimers(dt) {
@@ -1571,7 +1626,9 @@ function racingFrame(dt) {
   world.setLanding(landing);
   if (chinatown.tryTrigger(dt, player)) { player.hold = true; if (player.drifting) player.endDrift(false); }
   const ev = chaser.update(dt, player, true);
-  if (ev === 'appear') { warn('👻 먹구름 유령이 나타났다! 뒤를 조심해요!', 2.6); sfx.warn(); }
+  if (ev === 'appear') { warn('👻 먹구름 유령이 나타났다! 니트로로 도망쳐요!', 2.6); sfx.warn(); }
+  else if (ev === 'soon') warn('👻 먹구름 유령이 곧 다시 나타나요!', 2);
+  else if (ev === 'vanish') toast('👻 먹구름 유령이 지쳐서 사라졌어요. 휴~', 2);
   else if (ev === 'caught') onCaught();
   if (chaser.active && chaser.gap < 30) {
     game.heartT -= dt;
@@ -1581,10 +1638,13 @@ function racingFrame(dt) {
     game.shardCd -= dt;
     if (game.shardCd <= 0 && shardsLeft() < 6) { spawnEndlessShard(); game.shardCd = 4; }
   }
-  // 아이템을 오래 안 쓰면 알려 주기
   if (player.items.length) {
     game.itemIdle += dt;
-    if (game.itemIdle > 12) { game.itemIdle = 0; hint(`🎁 ${ITEM_DEFS[player.items[0]].icon} ${ITEM_DEFS[player.items[0]].name}이(가) 있어요! ${ITEM_KEY}로 써 보세요`, 3); }
+    if (game.itemIdle > 15) {
+      game.itemIdle = 0;
+      const d = ITEM_DEFS[player.items[Math.min(game.itemSel, player.items.length - 1)]];
+      hint(`🎁 ${d.icon} ${d.name}이(가) 있어요! ${d.tip} — ${ITEM_KEY}로 사용`, 3);
+    }
   } else game.itemIdle = 0;
   if (game.mode === 'online') { game.netT += dt; if (game.netT >= 1 / 12) { game.netT = 0; sendLive(); } }
   if (player.state === 'ride' && (input.up || (input.ay || 0) > 0.2 || player.boost > 0) && Math.random() < 0.9) {
@@ -1598,7 +1658,7 @@ function racingFrame(dt) {
       if (Math.random() < 0.8) glowFx.emit(player.pos.x + bx + sx * sgn * 0.4, player.pos.y + 0.2, player.pos.z + bz + sz * sgn * 0.4, (Math.random() - 0.5) * 4, 2 + Math.random() * 2, (Math.random() - 0.5) * 4, 0.35, 0.28, col, 9, 1);
     }
   }
-  if (player.state === 'ride' && player.grounded && player.speed > 12 && player.pos.y < 9 && Math.random() < 0.3) {
+  if (player.state === 'ride' && player.grounded && player.speed > 10 && player.pos.y < 9 && Math.random() < 0.3) {
     splashFx.emit(player.pos.x, player.pos.y + 0.1, player.pos.z, (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2, 0.5, 0.35, 0xe8dcc8, 4, 1);
   }
 }
@@ -1630,7 +1690,7 @@ function frame(dt) {
     if (game.countdown <= 0.5) {
       game.state = 'racing'; game.acc = 0;
       for (const b of bots) b.state = 'run';
-      if (game.rules.items && !game.itemIntro) { game.itemIntro = true; toast(`❓ 무지개 상자는 아이템 상자예요! 지나가며 먹고 ${ITEM_KEY}로 사용`, 4); }
+      if (game.rules.items && !game.itemIntro) { game.itemIntro = true; toast(`❓ 무지개 상자 = 아이템! 5개까지 모아서 ${ITEM_KEY}로 사용 · 조작법은 H`, 4); }
     }
     if (game.mode === 'online') { game.netT += dt; if (game.netT >= 0.25) { game.netT = 0; sendLive(); } }
     player.updateVisual(dt, env);
@@ -1647,7 +1707,8 @@ function frame(dt) {
     handleMonsterEvents();
     for (const b of bots) b.pose(dt, false, 0);
     player.updateVisual(dt, env);
-    currentTarget = null;
+    currentTarget = null; farRing = null;
+    if (game.mode === 'online') { game.netT += dt; if (game.netT >= 0.5) { game.netT = 0; sendLive(); } }
   }
   const inGame = !(st === 'menu' || st === 'login' || st === 'loading');
   if (player) player.rider.visible = inGame;
@@ -1681,9 +1742,8 @@ window.addEventListener('resize', () => {
   if (splashFx) { splashFx.resize(h); glowFx.resize(h); }
 });
 
-// 디버그용 (F12 콘솔에서 확인)
 window.__rift = {
-  game, startStage, makeStage, setChapter, startRace, enterMenu, camera, input, Net, setQuality, colliders,
+  game, startStage, makeStage, setChapter, startRace, enterMenu, camera, input, Net, setQuality, colliders, PHYS,
   get sfx() { return sfx; }, get player() { return player; }, get monster() { return monster; },
   get world() { return world; }, get ext() { return ext; }, get bots() { return bots; },
 };
