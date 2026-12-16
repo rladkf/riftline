@@ -247,4 +247,31 @@ body.touch #hud #cpBar { display: none; }
 body.touch #hud #hudTL { left: 6px; top: 6px; width: 170px; gap: 5px; }
 body.touch #hud #timerBox { padding: 3px 9px; min-width: 0; }
 body.touch #hud #timer { font-size: 20px; }
-body.touch #hud #hudTC { top: 6px; gap: 5px; width: max(200px, calc(100vw - 380px));
+body.touch #hud #hudTC { top: 6px; gap: 5px; width: max(200px, calc(100vw - 380px)); }
+body.touch #hud #hudTR { right: 6px; top: 6px; width: 130px; }
+body.touch #hud #minimap { width: 120px; height: 156px; }
+body.touch #hud #hudBL { left: 6px; bottom: 182px; gap: 6px; }
+body.touch #hud #speedBox, body.touch #hud #nitroBox, body.touch #hud #itemBox { padding: 3px 7px; min-width: 0; }
+body.touch #hud #speed { font-size: 20px; }
+body.touch #hud .lbl.small, body.touch #hud #itemName { display: none; }
+body.touch #hud #itemBox .slot { width: 40px; height: 40px; font-size: 24px; }
+body.touch #hud #itemBox .slot.small { width: 30px; height: 30px; font-size: 18px; }
+body.touch #hud #hint { bottom: 16px; max-width: 40vw; font-size: 12px; }
+body.touch #hud #warn, body.touch #hud #toast { font-size: 13px; padding: 5px 10px; }
+body.touch #itemPop { top: 45%; min-width: 220px; }
+body.touch #itemPop .ip-icon { font-size: 40px; }
+body.touch #quiz { bottom: 8px; }
+body.touch .qz-py { font-size: 30px; }
+
+@media (max-width: 760px) {
+  .logo { font-size: 38px; letter-spacing: 3px; }
+  .logo small { font-size: 14px; }
+  .card { width: min(320px, 92vw); }
+  .panel { padding: 16px 16px; }
+  .pop-head, .sp-head { margin: 0 -16px 10px; padding: 12px 16px 8px; }
+  .tut-face { width: 60px; height: 60px; font-size: 38px; }
+  .tut-next { padding: 10px 18px; font-size: 17px; }
+  #center { font-size: 40px; }
+  #center small { font-size: 16px; }
+  .room-code { font-size: 44px; }
+}
