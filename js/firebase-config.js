@@ -1,4 +1,4 @@
-const firebaseConfig = {
+export const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDLbRA-v70u_p0uB2kq8ZzdyErPXNm5EHY",
   authDomain: "model-student-vote.firebaseapp.com",
   databaseURL: "https://model-student-vote-default-rtdb.firebaseio.com",
