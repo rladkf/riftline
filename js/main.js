@@ -4,30 +4,31 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ColliderWorld } from './physics.js?v=7';
-import { KayKit } from './assets.js?v=7';
-import { World, waveHeight, makeTextSprite } from './world.js?v=7';
-import { Monster } from './monster.js?v=7';
-import { Player, PHYS, angDiff } from './player.js?v=7';
-import { Bot, BOT_PROFILES } from './bots.js?v=7';
-import { Particles } from './fx.js?v=7';
-import { Sfx } from './audio.js?v=7';
-import { Save } from './save.js?v=7';
-import { Net } from './net.js?v=7';
-import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js?v=7';
-import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js?v=7';
-import { ROUTE_GATES, BANANA_POOL, recKey, boardKey } from './extras.js?v=7';
-import { LAYOUTS, GATES, getLayout, randomLayoutId } from './layouts.js?v=7';
-import { isBad, BAD_MSG, cleanChat } from './filter.js?v=7';
-import { drawCourseMap, gateStepsHtml, NUM } from './coursemap.js?v=7';
-import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider, createResultStage } from './characters.js?v=7';
-import { Items, ITEM_DEFS, MAX_ITEMS, rollItem } from './items.js?v=7';
-import { Chaser } from './chaser.js?v=7';
-import { extendWorld } from './world-ext.js?v=7';
-import { Chinatown } from './chinatown.js?v=7';
-import { Tutorial } from './tutorial.js?v=7';
-import { setupTouch } from './touch.js?v=7';
-import { setupHudExtra } from './hud-extra.js?v=7';
+import { ColliderWorld } from './physics.js?v=9';
+import { KayKit } from './assets.js?v=9';
+import { World, waveHeight, makeTextSprite } from './world.js?v=9';
+import { Monster } from './monster.js?v=9';
+import { Player, PHYS, angDiff } from './player.js?v=9';
+import { Bot, BOT_PROFILES } from './bots.js?v=9';
+import { Particles } from './fx.js?v=9';
+import { Sfx } from './audio.js?v=9';
+import { Save } from './save.js?v=9';
+import { Net } from './net.js?v=9';
+import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js?v=9';
+import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js?v=9';
+import { ROUTE_GATES, BANANA_POOL, recKey, boardKey } from './extras.js?v=9';
+import { LAYOUTS, GATES, getLayout, randomLayoutId } from './layouts.js?v=9';
+import { isBad, BAD_MSG, cleanChat } from './filter.js?v=9';
+import { drawCourseMap, gateStepsHtml, NUM } from './coursemap.js?v=9';
+import { drawBao, buildBao3D, RestProps, REST_SPOTS, baoTitle } from './bao.js?v=9';
+import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider, createResultStage } from './characters.js?v=9';
+import { Items, ITEM_DEFS, MAX_ITEMS, rollItem } from './items.js?v=9';
+import { Chaser } from './chaser.js?v=9';
+import { extendWorld } from './world-ext.js?v=9';
+import { Chinatown } from './chinatown.js?v=9';
+import { Tutorial } from './tutorial.js?v=9';
+import { setupTouch } from './touch.js?v=9';
+import { setupHudExtra } from './hud-extra.js?v=9';
 
 window.__riftlineBooted = true;
 PHYS.WIRE_RANGE = 50; // 3. 고리는 50m 안에서만 걸린다 (빵빵은 능력으로 65m)
@@ -64,7 +65,7 @@ composer.addPass(new OutputPass());
 const colliders = new ColliderWorld();
 const kk = new KayKit();
 const sfx = new Sfx();
-let world, ext, monster, player, splashFx, glowFx, items, chaser, chinatown, tutorial, touch, preview, hudExtra;
+let world, ext, monster, player, splashFx, glowFx, items, chaser, chinatown, tutorial, touch, preview, hudExtra, restProps;
 let bots = [];
 const remotes = new Map();
 
@@ -123,6 +124,7 @@ async function boot() {
     chinatown.onResult = onQuizResult;
     items = new Items(scene);
     chaser = new Chaser(scene);
+    restProps = new RestProps(scene);
     initMapSelectors();
     setChapter(game.mapIdx, CHAPTERS[game.mapIdx].amp);
     setLoading(0.9, '두둥과 친구들을 깨우는 중…');
@@ -267,6 +269,7 @@ function cleanupRace() {
   itemPop.t = 0; game.iceBreak = false;
   $('shardBox').className = 'hcard'; ext.setGates([], 0);
   $('coursePreview').classList.remove('show'); game.previewT = 0;
+  endRestUi(); player.belly = 0;
   if (hudExtra) hudExtra.hideCard();
   player.hold = false;
 }
@@ -302,6 +305,8 @@ function refreshMenuInfo() {
   const st = Save.stages(game.nick);
   const total = Object.values(st).reduce((a, s) => a + (s.stars || 0), 0);
   $('stageProg').textContent = `다음 도전: STAGE ${un} · ★ ${total}/${STAGE_COUNT * 3}`;
+  const B = Save.baos(game.nick);
+  $('menuBao').innerHTML = `<img src="${BAO_ICON}" alt=""> 셩지엔빠오 <b>${B.have}</b>개 · ${baoTitle(B.eaten)}`;
   game.stageSel = un;
   updateNetState();
 }
@@ -827,6 +832,7 @@ function startRace(mode, rules) {
   $('toast').classList.remove('show'); $('warn').classList.remove('show'); $('hint').classList.remove('show');
   updateStageInfo(); updateShardBox(); buildCpBar(); updatePillar();
   showCoursePreview(99);
+  updateBaoButton();
   updateCamera(0, true);
   sfx.init();
 }
@@ -1239,6 +1245,8 @@ function codeIs(e, code, chars) { return e.code === code || chars.includes(Strin
 function typing() { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT'); }
 window.addEventListener('keydown', (e) => {
   if (typing()) return;
+  if (game.rest) { restKey(e); return; }
+  if (codeIs(e, 'KeyB', ['b', 'ㅠ']) && !e.repeat && game.state === 'racing') { e.preventDefault(); openRest(); return; }
   const racing = game.state === 'racing' || game.state === 'countdown';
   const dir = dirOf(e);
   if (dir) { input[dir] = true; if (racing || game.state === 'finished') e.preventDefault(); }
@@ -1287,7 +1295,7 @@ window.addEventListener('blur', () => {
 const orbit = { yaw: 0, pitch: 0.24, zoom: 1, idle: 10, drag: null };
 function orbitBy(dx, dy, k = 0.005) { orbit.yaw -= dx * k; orbit.pitch = clamp(orbit.pitch + dy * k, -0.12, 1.25); orbit.idle = 0; }
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.pointerType !== 'mouse') return;
+  if (e.pointerType !== 'mouse' && game.state !== 'resting') return;   // 쉼터에서는 손가락으로도 돌려 보기
   if (window.__lastTouch && performance.now() - window.__lastTouch < 800) return;
   sfx.init();
   // 마우스 클릭으로는 와이어를 걸지 않아요 (와이어는 E 키) — 드래그는 시점 돌리기
@@ -1305,7 +1313,7 @@ window.addEventListener('pointerup', (e) => {
   if (orbit.drag && e.pointerId === orbit.drag.id) orbit.drag = null;
 });
 canvas.addEventListener('wheel', (e) => {
-  if (game.state === 'racing' || game.state === 'countdown') { e.preventDefault(); orbit.zoom = clamp(orbit.zoom * (1 + e.deltaY * 0.001), 0.6, 1.9); }
+  if (game.state === 'racing' || game.state === 'countdown' || game.state === 'resting') { e.preventDefault(); orbit.zoom = clamp(orbit.zoom * (1 + e.deltaY * 0.001), 0.5, 1.9); }
 }, { passive: false });
 window.addEventListener('contextmenu', (e) => { if (game.state === 'racing' || game.state === 'countdown' || e.target === canvas) e.preventDefault(); });
 
@@ -1363,7 +1371,7 @@ function findTarget() {
 
 // ---------- 아이템 (5개까지 보관, 골라서 사용) ----------
 const ITEM_ICONS = Object.values(ITEM_DEFS).map((d) => d.icon);
-const itemPop = { t: 0, spin: 0, id: null, first: false };
+const itemPop = { t: 0, spin: 0, id: null, first: false, x: null, y: null };
 function showItemPop(id, first) {
   itemPop.t = first ? 3.2 : 1.6; itemPop.spin = 0.35; itemPop.id = id; itemPop.first = first;
   const el = $('itemPop');
@@ -1371,7 +1379,32 @@ function showItemPop(id, first) {
   el.querySelector('.ip-name').textContent = '❓ 무엇이 나올까…';
   el.querySelector('.ip-desc').textContent = '';
   el.querySelector('.ip-key').innerHTML = '';
-  el.classList.add('show');
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  itemPop.x = null; placeItemPop(0);
+}
+// 알림을 캐릭터 발밑 가운데에 붙여 둔다 (퀴즈 창·만두 알림과 겹치지 않게 옆으로 비킴)
+const _ipFeet = new THREE.Vector3();
+function placeItemPop(dt) {
+  const el = $('itemPop');
+  const W = window.innerWidth, H = window.innerHeight;
+  const w = el.offsetWidth || 260, h = el.offsetHeight || 48;
+  let fx = W / 2, fy = H * 0.8;
+  _ipFeet.copy(player.pos).project(camera);
+  if (_ipFeet.z < 1 && Math.abs(_ipFeet.x) < 1.2) { fx = (_ipFeet.x + 1) / 2 * W; fy = (1 - _ipFeet.y) / 2 * H; }
+  let x = fx - w / 2, y = fy + 14;
+  let lo = 8, hi = W - w - 8;
+  for (const id of ['quiz', 'baoPop']) {
+    const o = $(id);
+    if (!o || !o.classList.contains('show')) continue;
+    const r = o.getBoundingClientRect();
+    if (y + h < r.top || y > r.bottom) continue;
+    if (r.left + r.width / 2 < W / 2) lo = Math.max(lo, r.right + 10); else hi = Math.min(hi, r.left - w - 10);
+  }
+  x = Math.min(Math.max(x, lo), Math.max(lo, hi));
+  y = Math.min(Math.max(y, H * 0.45), H - h - 10);
+  if (itemPop.x == null || !dt) { itemPop.x = x; itemPop.y = y; }
+  else { const k = 1 - Math.exp(-12 * dt); itemPop.x += (x - itemPop.x) * k; itemPop.y += (y - itemPop.y) * k; }
+  el.style.left = Math.round(itemPop.x) + 'px'; el.style.top = Math.round(itemPop.y) + 'px';
 }
 function tickItemPop(dt) {
   if (itemPop.t <= 0) return;
@@ -1386,10 +1419,11 @@ function tickItemPop(dt) {
       el.querySelector('.ip-name').textContent = d.name + ' 획득!';
       el.querySelector('.ip-desc').textContent = d.desc;
       const how = COARSE ? '화면 위 아이템 칸을 터치해서 사용!' : '<kbd>G</kbd> 또는 화면 위 칸 클릭으로 사용!';
-      el.querySelector('.ip-key').innerHTML = how + (itemPop.first ? '<br><small>❓무지개 상자 = 아이템 상자! 5개까지 모을 수 있어요 (F로 고르기)</small>' : '');
+      el.querySelector('.ip-key').innerHTML = how + (itemPop.first ? '<br><small>5개까지 모을 수 있어요 · F로 고르기</small>' : '');
     }
   }
-  if (itemPop.t <= 0) el.classList.remove('show');
+  if (itemPop.t <= 0) { el.classList.remove('show'); return; }
+  placeItemPop(dt);
 }
 function selectNextItem() {
   if (game.state !== 'racing' || !player.items.length) return;
@@ -1534,6 +1568,7 @@ function onQuizResult(ok, ph) {
   if (ok) {
     sfx.correct(); player.boost = Math.max(player.boost, 1.8);
     toast('🎉 Duì le! 맞았어요 — 부스터 슝!', 2);
+    gainBao();
     glowFx.burst(player.pos.x, player.pos.y + 1.5, player.pos.z, 50, [0xff3a3a, 0xffd24a], 10, 1, 0.45, 4);
   } else {
     sfx.wrong();
@@ -1541,6 +1576,181 @@ function onQuizResult(ok, ph) {
     toast(`🥶 Bú duì~ 정답은 “${ph.ko}” — ${t}초 꽁꽁!`, 2.6);
   }
 }
+// ---------- 🥟 셩지엔빠오: 얻기 · 쉬면서 먹기 · 트름하고 다시 출발 ----------
+const BAO_IMG = drawBao(220), BAO_ICON = drawBao(72), BAO_SLEEP = drawBao(160, 'sleep');
+let baoPopT = 0;
+function updateBaoButton() {
+  const n = game.nick ? Save.baos(game.nick).have : 0;
+  $('baoCount').textContent = n;
+  $('hbBao').classList.toggle('empty', n <= 0);
+  $('hbBao').style.display = game.mode === 'online' ? 'none' : '';
+}
+function gainBao() {
+  const n = Save.addBao(game.nick, 1);
+  sfx.baoGet(); updateBaoButton();
+  const el = $('baoPop');
+  el.querySelector('.bp-count').textContent = `지금 ${n}개 모았어요`;
+  el.querySelector('.bp-tip').innerHTML = game.mode === 'online' ? '온라인이 끝나고 다른 경주에서 먹을 수 있어요' : `<kbd>B</kbd> 또는 왼쪽 위 🥟 버튼으로 쉬면서 먹어요 (시간 멈춤!)`;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); baoPopT = 3.2;
+  $('hbBao').classList.remove('pop'); void $('hbBao').offsetWidth; $('hbBao').classList.add('pop');
+}
+function tickBaoPop(dt) { if (baoPopT > 0) { baoPopT -= dt; if (baoPopT <= 0) $('baoPop').classList.remove('show'); } }
+
+// 1단계: 쉴 자리 고르기 (경주 시간 멈춤)
+function openRest() {
+  if (game.state !== 'racing' || game.paused) return;
+  if (game.mode === 'online') { toast('🌐 온라인 대전에서는 쉴 수 없어요 — 친구들은 계속 달리니까요! 다음 경주에서 먹어요 🥟', 2.6); return; }
+  const have = Save.baos(game.nick).have;
+  if (have <= 0) { toast('🥟 셩지엔빠오가 없어요! 🏮 차이나타운 맵에서 중국어 퀴즈를 맞히면 받아요', 2.6); return; }
+  if (player.state !== 'ride' || !player.grounded || player.wire || player.freeze > 0 || player.hold || player.assist > 0) { toast('🥟 땅 위에 내려선 다음에 쉴 수 있어요', 1.6); return; }
+  game.paused = true; holdWire();
+  for (const k of ['up', 'down', 'left', 'right', 'drift', 'jumpHeld']) input[k] = false;
+  game.rest = { phase: 'pick', pose: game.restPose || 'sit', eaten: 0, queue: 0, eatT: 0, t: 0, spot: null, held: null };
+  $('restPick').innerHTML = REST_SPOTS.map((sp) => `<button class="rspot" data-spot="${sp.id}"><span class="ri">${sp.icon}</span><b>${sp.name}</b><small>${sp.desc}</small></button>`).join('');
+  $('restPick').querySelectorAll('[data-spot]').forEach((b) => b.addEventListener('click', () => enterRestSpot(REST_SPOTS.find((x) => x.id === b.dataset.spot))));
+  renderRestUi(); $('rest').classList.add('show'); $('rest').dataset.phase = 'pick';
+  sfx.click();
+}
+// 2단계: 그 자리로 가서 앉거나 눕기
+function enterRestSpot(spot) {
+  const r = game.rest; if (!r) return;
+  r.spot = spot; r.phase = 'eat'; r.t = 0;
+  game.state = 'resting'; game.paused = false;
+  $('rest').dataset.phase = 'eat'; show('hud', false); document.body.classList.remove('racing'); document.body.classList.add('resting');
+  restProps.show(spot); restProps.setPlate(Save.baos(game.nick).have);
+  orbit.yaw = 0; orbit.pitch = 0.18; orbit.zoom = 1; orbit.idle = 0;
+  r.qty = 1; sfx.sitDown(); renderRestUi();
+}
+function restPoseName() { const r = game.rest; const lie = r.pose === 'lie'; if (r.phase === 'burp') return lie ? 'lieBurp' : 'burp'; if (r.held) return lie ? 'lieEat' : 'sitEat'; return lie ? 'lie' : 'sit'; }
+function renderRestUi() {
+  const r = game.rest; if (!r) return;
+  const B = Save.baos(game.nick);
+  $('restHave').textContent = B.have; $('restQty').textContent = r.qty || 1;
+  $('restEaten').textContent = r.eaten; $('restTotal').textContent = B.eaten; $('restTitle').textContent = baoTitle(B.eaten);
+  $('restPoseSit').classList.toggle('on', r.pose !== 'lie'); $('restPoseLie').classList.toggle('on', r.pose === 'lie');
+  const busy = r.queue > 0 || !!r.held || r.phase !== 'eat';
+  $('restEat').disabled = busy || B.have <= 0; $('restBurp').disabled = r.phase !== 'eat' || busy;
+  $('restEat').textContent = B.have <= 0 ? '🥟 다 먹었어요!' : `🥟 ${Math.min(r.qty || 1, B.have)}개 먹기`;
+  const buff = Math.min(player.st.nitroMax, r.eaten);
+  $('restBuff').innerHTML = r.eaten ? `든든해요! 출발하면 <b>🔥니트로 +${buff}</b> · <b>🚀 ${Math.min(3, r.eaten * 0.6).toFixed(1)}초 든든 부스터</b>` : '먹을수록 든든해져요: 1개마다 🔥니트로 +1 · 출발할 때 🚀든든 부스터!';
+}
+function restKey(e) {
+  const r = game.rest;
+  if (e.code === 'Escape' && r.phase === 'pick') { e.preventDefault(); closeRestPick(); return; }
+  if (r.phase !== 'eat') { if (e.code === 'Space' || e.code === 'Tab') e.preventDefault(); return; }
+  if (e.code === 'ArrowUp' || e.code === 'ArrowRight' || e.key === '+') { e.preventDefault(); stepQty(1); }
+  else if (e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.key === '-') { e.preventDefault(); stepQty(-1); }
+  else if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (!e.repeat) startEating(); }
+  else if (codeIs(e, 'KeyB', ['b', 'ㅠ'])) { e.preventDefault(); if (!e.repeat) burpAndGo(); }
+  else if (e.code === 'Tab') e.preventDefault();
+}
+function closeRestPick() {
+  const r = game.rest; if (!r) return;
+  if (game.state === 'resting') { r.phase = 'eat'; $('rest').dataset.phase = 'eat'; renderRestUi(); return; }  // 자리 옮기기를 그만둠
+  $('rest').classList.remove('show'); game.rest = null; game.paused = false; last = performance.now();
+}
+function stepQty(d) { const r = game.rest; const have = Save.baos(game.nick).have; r.qty = clamp((r.qty || 1) + d, 1, Math.max(1, have)); sfx.click(); renderRestUi(); }
+function startEating() { const r = game.rest; if (!r || r.phase !== 'eat' || r.queue > 0 || r.held) return; r.queue = Math.min(r.qty || 1, Save.baos(game.nick).have); renderRestUi(); }
+const _restAnchor = new THREE.Vector3();
+let restBubble = null, restBubbleT = 0;
+function restSay(text, color = '#7a1010') {
+  if (restBubble) { player.rider.remove(restBubble); restBubble.material.map.dispose(); }
+  restBubble = makeTextSprite(text, { scale: 0.42, bg: 'rgba(255,250,235,0.95)', color });
+  restBubble.position.set(0, game.rest && game.rest.pose === 'lie' ? 1.3 : 2.05, 0); player.rider.add(restBubble); restBubbleT = 1.4;
+}
+function updateRest(dt) {
+  const r = game.rest; if (!r) return;
+  r.t += dt; restProps.update(game.visualT);
+  if (restBubble) { restBubbleT -= dt; restBubble.position.y += dt * 0.25; restBubble.material.opacity = Math.min(1, restBubbleT * 2); if (restBubbleT <= 0) { player.rider.remove(restBubble); restBubble.material.map.dispose(); restBubble = null; } }
+  if (r.phase === 'resume') {
+    // 5초 카운트다운 (화면 가운데 + 소리) → 다시 달리기
+    player.updateVisual(dt, env);
+    r.t2 -= dt;
+    const n = Math.ceil(r.t2 - 0.5);
+    if (n !== r.lastN) { r.lastN = n; if (n > 0) { centerMsg(String(n) + '<small>🥟 든든하게 다시 출발!</small>', 0.9); sfx.count(n); } }
+    if (r.t2 <= 0.5) {
+      centerMsg('GO!', 1); sfx.count(0);
+      const boost = Math.min(3, r.eaten * 0.6);
+      if (boost > 0) player.boost = Math.max(player.boost, boost);
+      game.state = 'racing'; game.rest = null; game.acc = 0; last = performance.now();
+    }
+    return;
+  }
+  // 자리 잡은 캐릭터
+  const sp = r.spot, rd = player.rider;
+  rd.position.set(sp.pos[0], sp.pos[1] + (sp.id === 'ferry' ? Math.sin(game.visualT * 0.9) * 0.08 : 0), sp.pos[2]);
+  rd.rotation.y = sp.yaw; rd.scale.setScalar(1);
+  player.ice.visible = false; player.bubble.visible = false; player.wireMesh.visible = false;
+  poseRider(rd, { time: game.visualT, lean: 0, pitch: 0, crouch: 0, wire: false, air: false, speed: 0, throttle: 0, boost: false, emote: restPoseName(), belly: player.belly });
+  // 냠냠: 접시에서 하나 집어 → 입으로 → 꿀꺽
+  if (!r.held && r.queue > 0 && Save.baos(game.nick).have > 0) {
+    r.held = buildBao3D(true); r.held.scale.setScalar(0.55); r.held.position.set(0, -0.5, -0.12); rd.userData.armR.add(r.held); r.eatT = 0;
+  }
+  if (r.held) {
+    r.eatT += dt;
+    if (r.eatT > 0.35 && !r.chomped) { r.chomped = true; sfx.chomp(); }
+    r.held.scale.setScalar(0.55 * Math.max(0.15, 1 - Math.max(0, r.eatT - 0.4) / 0.8));
+    if (r.eatT > 1.25) {
+      rd.userData.armR.remove(r.held); r.held = null; r.chomped = false; r.queue--;
+      Save.eatBao(game.nick, 1); r.eaten++;
+      if (player.nitro < player.st.nitroMax) player.nitro++;
+      player.belly = Math.min(1, player.belly + 0.16);
+      restProps.setPlate(Save.baos(game.nick).have);
+      restSay(['냠냠! 😋', '맛있다~ 🥟', '육즙 팡! 💦', '하나 더?! 🤤', '바삭 촉촉~ ✨'][r.eaten % 5]);
+      glowFx.burst(rd.position.x, rd.position.y + 1.6, rd.position.z, 20, [0xfff2c8, 0xffd24a, 0xffffff], 4, 0.6, 0.3, 2);
+      updateBaoButton(); renderRestUi();
+    }
+  }
+  if (r.phase === 'burp') {
+    r.burpT -= dt;
+    if (r.burpT <= 0) {
+      // 원래 달리던 자리로 돌아와서 카운트다운
+      restProps.hide(); $('rest').classList.remove('show'); document.body.classList.remove('resting'); document.body.classList.add('racing');
+      show('hud', true); r.phase = 'resume'; r.t2 = 5.5; r.lastN = null;
+      orbit.zoom = 1; updateCamera(0, true);
+    }
+  }
+}
+function burpAndGo() {
+  const r = game.rest; if (!r || r.phase !== 'eat' || r.held || r.queue > 0) return;
+  r.phase = 'burp'; r.burpT = 1.6 + Math.min(1, r.eaten * 0.1);
+  sfx.burp(r.eaten);
+  restSay(r.eaten >= 5 ? '끄어어어억~~ 😮‍💨' : r.eaten > 0 ? '꺼억~ 😮‍💨' : '후~ 잘 쉬었다 😌', '#5a2a10');
+  $('rest').dataset.phase = 'burp'; renderRestUi();
+}
+function restCamera(dt, snap) {
+  const r = game.rest, sp = r.spot; if (!sp) return;
+  const lie = r.pose === 'lie';
+  _restAnchor.set(sp.pos[0], sp.pos[1] + (lie ? 0.55 : 1.0), sp.pos[2]);
+  if (lie) { _restAnchor.x += Math.sin(sp.yaw) * 0.7; _restAnchor.z += Math.cos(sp.yaw) * 0.7; }
+  orbit.idle += dt;
+  if (!orbit.drag && orbit.idle > 4) orbit.yaw += dt * 0.15;   // 가만히 두면 천천히 빙글
+  const yaw = sp.yaw + (lie ? Math.PI / 2 : 0.55) + orbit.yaw;   // 처음엔 캐릭터 앞(비스듬히)·옆에서 크게 바라봄
+  const dist = 3.6 * orbit.zoom, pt = clamp(orbit.pitch + (lie ? 0.45 : 0.12), -0.05, 1.3);
+  camera.position.set(_restAnchor.x - Math.sin(yaw) * dist * Math.cos(pt), _restAnchor.y + dist * Math.sin(pt), _restAnchor.z - Math.cos(yaw) * dist * Math.cos(pt));
+  camera.lookAt(_restAnchor);
+  camera.fov += (55 - camera.fov) * Math.min(1, snap ? 1 : dt * 3); camera.updateProjectionMatrix();
+}
+function endRestUi() {
+  if (game.rest && game.rest.held && player) player.rider.userData.armR.remove(game.rest.held);
+  if (restBubble && player) { player.rider.remove(restBubble); restBubble = null; }
+  game.rest = null; if (restProps) restProps.hide();
+  $('rest').classList.remove('show'); document.body.classList.remove('resting');
+}
+$('hbBao').addEventListener('click', () => { sfx.init(); openRest(); });
+$('restCancel').addEventListener('click', () => closeRestPick());
+$('restMinus').addEventListener('click', () => stepQty(-1));
+$('restPlus').addEventListener('click', () => stepQty(1));
+$('restEat').addEventListener('click', () => startEating());
+$('restBurp').addEventListener('click', () => burpAndGo());
+$('restPoseSit').addEventListener('click', () => { if (game.rest) { game.rest.pose = 'sit'; game.restPose = 'sit'; sfx.sitDown(); renderRestUi(); } });
+$('restPoseLie').addEventListener('click', () => { if (game.rest) { game.rest.pose = 'lie'; game.restPose = 'lie'; sfx.sitDown(); renderRestUi(); } });
+$('restMove').addEventListener('click', () => {
+  const r = game.rest; if (!r || r.phase !== 'eat' || r.held || r.queue > 0) return;
+  r.phase = 'pick'; $('rest').dataset.phase = 'pick';
+});
+$('baoImg').src = BAO_IMG; $('hbBaoImg').src = BAO_ICON; $('restBaoImg').src = BAO_SLEEP;
+
 // 4. 유령에게 잡히면 3초 얼음 — Space(⬆) 연타로 빨리 깰 수 있다
 function onCaught() {
   sfx.caught(); game.shake = 1.2;
@@ -1556,6 +1766,7 @@ let camYaw = 0;
 const camLook = new THREE.Vector3();
 function updateCamera(dt, snap = false) {
   const st = game.state;
+  if (st === 'resting' && game.rest && game.rest.phase !== 'resume') { restCamera(dt, snap); return; }
   if (st === 'menu' || st === 'login' || st === 'loading') {
     const a = game.attractT * 0.045 + 0.6;
     camera.position.set(Math.cos(a) * 140, 58 + Math.sin(game.attractT * 0.1) * 10, -170 + Math.sin(a) * 140);
@@ -1931,7 +2142,7 @@ function tickTimers(dt) {
   if (game.toastTimer > 0) { game.toastTimer -= dt; if (game.toastTimer <= 0) $('toast').classList.remove('show'); }
   if (game.warnTimer > 0) { game.warnTimer -= dt; if (game.warnTimer <= 0) $('warn').classList.remove('show'); }
   if (game.hintTimer > 0) { game.hintTimer -= dt; if (game.hintTimer <= 0) $('hint').classList.remove('show'); }
-  tickItemPop(dt);
+  tickItemPop(dt); tickBaoPop(dt);
   if (game.previewT > 0 && game.state !== 'countdown') { game.previewT -= dt; if (game.previewT <= 0) $('coursePreview').classList.remove('show'); }
 }
 
@@ -1979,6 +2190,7 @@ function racingFrame(dt) {
       hint(`🎁 ${d.icon} ${d.name}이(가) 있어요! ${d.tip} — ${ITEM_KEY}로 사용`, 3);
     }
   } else game.itemIdle = 0;
+  if (player.belly > 0) player.belly = Math.max(0, player.belly - dt / 30);   // 볼록한 배가 30초에 걸쳐 원래대로
   // 갈매기 택시를 타는 동안 계속 끼룩끼룩
   if (player.gullT > 0 && player.assist > 0) { game.gullCryT -= dt; if (game.gullCryT <= 0) { game.gullCryT = 0.9 + Math.random() * 0.4; sfx.gullCry(0, 0.95 + Math.random() * 0.2); } }
   if (game.mode === 'online') { game.netT += dt; if (game.netT >= 1 / 12) { game.netT = 0; sendLive(); } }
@@ -2038,6 +2250,8 @@ function frame(dt) {
     handleMonsterEvents();
     if (game.state === 'racing') racingFrame(dt);
     player.updateVisual(dt, env);
+  } else if (st === 'resting') {
+    updateRest(dt);
   } else if (st === 'finished') {
     game.postT += dt; monster.update(game.monsterT + game.postT, dt);
     handleMonsterEvents();
@@ -2062,7 +2276,7 @@ function frame(dt) {
   if (bunHit) { sfx.bump(); toast('🥯 공갈빵에 쿵! 날아간다~', 1.6); game.shake = 0.5; }
   updateRemotes(dt);
   monster.updateMesh(game.paused ? 0 : dt);
-  world.followShadow(inGame ? player.pos : _c.set(0, 0, -170));
+  world.followShadow(game.rest && game.rest.spot && game.state === 'resting' ? _c.set(...game.rest.spot.pos) : inGame ? player.pos : _c.set(0, 0, -170));
   if (!game.paused) { splashFx.update(dt); glowFx.update(dt); }
   if (st === 'racing' || st === 'countdown') updatePillarPos();
   updateCamera(dt);

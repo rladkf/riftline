@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import {
   STATIC, RINGS, TENTS, TENT_TOP, BOOSTS, DECK_Y, CHECKPOINTS, LIGHTHOUSE,
-} from './course.js?v=7';
-import { StaticBatcher } from './assets.js?v=7';
+} from './course.js?v=9';
+import { StaticBatcher } from './assets.js?v=9';
 
 export const SUN_DIR = new THREE.Vector3(-0.5, 0.16, -0.85).normalize();
 

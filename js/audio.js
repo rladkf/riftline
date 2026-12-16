@@ -118,6 +118,23 @@ export class Sfx {
   }
 
   // ---------- 효과음 ----------
+  // ---------- 🥟 셩지엔빠오 ----------
+  baoGet() { const B = this.itemBus || this.master; [784, 988, 1175, 1568, 1976].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.28, i * 0.07, null, B)); this.tone(392, 0.4, 'sine', 0.25, 0, 784, B); }
+  chomp() { const B = this.itemBus || this.master; for (let i = 0; i < 3; i++) { this.noiseHit(0.07, 1200 + i * 300, 0.35, 'bandpass', i * 0.13, 2, 500, B); this.tone(220 - i * 20, 0.07, 'square', 0.12, i * 0.13, 140, B); } this.tone(660, 0.18, 'triangle', 0.18, 0.42, 990, B); }
+  sitDown() { const B = this.itemBus || this.master; this.tone(300, 0.25, 'sine', 0.3, 0, 150, B); this.noiseHit(0.15, 400, 0.25, 'lowpass', 0, 1, null, B); }
+  // 꺼억~ (많이 먹을수록 길고 크게)
+  burp(size = 1) {
+    if (!this.ready) return;
+    const c = this.ctx, B = this.itemBus || this.master, t = c.currentTime, dur = 0.45 + Math.min(1.2, size * 0.12);
+    const o = c.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(110, t); o.frequency.linearRampToValueAtTime(85, t + dur * 0.6); o.frequency.linearRampToValueAtTime(70, t + dur);
+    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 24; lg.gain.value = 18; lfo.connect(lg).connect(o.frequency);
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 520; f.Q.value = 2.5;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.04); g.gain.setValueAtTime(0.75, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(f).connect(g).connect(B); o.start(t); o.stop(t + dur + 0.05); lfo.start(t); lfo.stop(t + dur + 0.05);
+    this.noiseHit(dur * 0.8, 300, 0.25, 'lowpass', 0, 1, 120, B);
+    [523, 659, 784].forEach((fq, i) => this.tone(fq, 0.18, 'triangle', 0.15, dur + 0.1 + i * 0.08, null, B));
+  }
   // 꾹 눌러 높이 뛰는 중: 위로 솟는 소리
   jumpHigh() { const B = this.itemBus || this.master; this.tone(300, 0.45, 'triangle', 0.22, 0, 1200, B); this.noiseHit(0.4, 900, 0.12, 'bandpass', 0, 1.5, 4000, B); }
   jump() { this.tone(320, 0.18, 'square', 0.06, 0, 640); this.noiseHit(0.15, 1800, 0.08, 'highpass'); }

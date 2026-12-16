@@ -1,8 +1,8 @@
 // 스테이지 1~60 — 6개 바다(챕터) × 10단계. 단계마다 루트·장애물·바나나·추격자·퀴즈가 달라진다
-import { DECK_Y } from './course.js?v=7';
-import { BARRICADE_POOL, BANANA_POOL } from './extras.js?v=7';
-import { speedFactor } from './speed.js?v=7';
-import { getLayout, LAYOUT_IDS } from './layouts.js?v=7';
+import { DECK_Y } from './course.js?v=9';
+import { BARRICADE_POOL, BANANA_POOL } from './extras.js?v=9';
+import { speedFactor } from './speed.js?v=9';
+import { getLayout, LAYOUT_IDS } from './layouts.js?v=9';
 
 export const STAGE_COUNT = 60;
 

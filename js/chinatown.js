@@ -1,9 +1,9 @@
 // 4. 인천 차이나타운 — 패루(문), 홍등, 가게, 하늘을 나는 용, 굴러오는 공갈빵, 중국어 퀴즈(한어병음 표시 + 음성)
 import * as THREE from 'three';
-import { makeTextSprite } from './world.js?v=7';
-import { CT_ZONES, BUN_LANES } from './extras.js?v=7';
-import { MERCHANT_KINDS, drawPortrait, buildMerchant, animateMerchant, buildChineseDecor } from './chinatown-plus.js?v=7';
-import { DECK_Y } from './course.js?v=7';
+import { makeTextSprite } from './world.js?v=9';
+import { CT_ZONES, BUN_LANES } from './extras.js?v=9';
+import { MERCHANT_KINDS, drawPortrait, buildMerchant, animateMerchant, buildChineseDecor } from './chinatown-plus.js?v=9';
+import { DECK_Y } from './course.js?v=9';
 
 // py: 화면에 보여 줄 한어병음 · hz: 음성으로 읽을 때만 쓰는 글자(화면에는 안 나옴) · ko: 뜻
 export const PHRASES = [

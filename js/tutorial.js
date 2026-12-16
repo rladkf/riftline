@@ -1,6 +1,6 @@
 // 1. 이야기 튜토리얼 — 루피가 '너(주인공)'에게 말을 거는 방식, 다음 ▶ 버튼으로 한 장면씩
 // 버튼을 눌러 열 때만 나타나고, 열려 있는 동안만 배경음악이 흐른다.
-import { Save } from './save.js?v=7';
+import { Save } from './save.js?v=9';
 
 const BG = {
   sunset: 'linear-gradient(180deg, #2c3270 0%, #b4577a 55%, #ffa45e 100%)',

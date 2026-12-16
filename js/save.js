@@ -1,7 +1,7 @@
 // 로그인 + 기록 저장 — 이 브라우저(localStorage)에 저장하고,
 // 온라인 서버가 켜져 있으면 같은 닉네임·비밀번호로 어느 기기에서든 이어서 할 수 있게 동기화한다.
-import { Net } from './net.js?v=7';
-import { isBad } from './filter.js?v=7';
+import { Net } from './net.js?v=9';
+import { isBad } from './filter.js?v=9';
 
 const KEY = 'riftline.save.v1';
 const TUT_KEY = 'riftline.tutorialSeen';
@@ -69,6 +69,7 @@ function mergeUser(local, cloud) {
     .sort((a, b) => b.score - a.score).slice(0, 5);
   u.badges = Object.assign({}, local.badges || {}, cloud.badges || {});
   u.char = cloud.char || local.char || 'lupi';
+  for (const k of ['bao', 'baoEaten', 'baoGot']) u[k] = cloud[k] !== undefined ? cloud[k] : (local[k] || 0);
   return u;
 }
 
@@ -152,6 +153,10 @@ export const Save = {
     save(d); sync(nick, u);
     return { list: u.endless, rank: u.endless.indexOf(rec) + 1, prevBest };
   },
+  // 🥟 셩지엔빠오: 계정에 저장 (재로그인·다른 맵에서도 그대로)
+  baos(nick) { const u = this.user(nick); return { have: (u && u.bao) || 0, eaten: (u && u.baoEaten) || 0, got: (u && u.baoGot) || 0 }; },
+  addBao(nick, n = 1) { const d = load(); const u = d.users[nick]; if (!u) return 0; u.bao = (u.bao || 0) + n; u.baoGot = (u.baoGot || 0) + n; save(d); sync(nick, u); return u.bao; },
+  eatBao(nick, n) { const d = load(); const u = d.users[nick]; if (!u) return 0; n = Math.min(n, u.bao || 0); u.bao = (u.bao || 0) - n; u.baoEaten = (u.baoEaten || 0) + n; save(d); sync(nick, u); return n; },
   getChar(nick) { const u = this.user(nick); return (u && u.char) || 'lupi'; },
   setChar(nick, id) { const d = load(); const u = d.users[nick]; if (!u) return; u.char = id; save(d); sync(nick, u); },
 

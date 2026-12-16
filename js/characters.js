@@ -112,7 +112,7 @@ export function buildRider(defOrId, override) {
   const darkM = M(0x16161e, { roughness: 0.3 }), whiteM = M(0xffffff, { roughness: 0.25 }), blushM = M(0xff8fa8, { roughness: 0.8 });
   const legL = add(body, new THREE.CapsuleGeometry(0.11, 0.28, 4, 8), pantsM, -0.15, 0.68, 0.02);
   const legR = add(body, new THREE.CapsuleGeometry(0.11, 0.28, 4, 8), pantsM, 0.15, 0.68, 0.02);
-  for (const s of [-1, 1]) add(body, sph(0.14, 10, 8), M(c.shoe), s * 0.15, 0.48, -0.05).scale.set(1, 0.6, 1.4);
+  const shoes = [-1, 1].map((s) => { const m = add(body, sph(0.14, 10, 8), M(c.shoe), s * 0.15, 0.48, -0.05); m.scale.set(1, 0.6, 1.4); return m; });
   const torso = new THREE.Group(); torso.position.set(0, 0.98, 0); body.add(torso);
   const trunk = kind === 'robot' ? add(torso, new THREE.BoxGeometry(0.56, 0.62, 0.42), bodyM, 0, 0.2, 0) : add(torso, new THREE.CapsuleGeometry(0.27, 0.26, 6, 14), bodyM, 0, 0.2, 0);
   if (kind !== 'robot') trunk.scale.set(1, 1, 0.85);
@@ -205,7 +205,7 @@ export function buildRider(defOrId, override) {
   const sc1 = add(scarf, new THREE.BoxGeometry(0.11, 0.035, 0.55), M(c.scarf), -0.06, 0, 0.27);
   const sc2 = add(scarf, new THREE.BoxGeometry(0.09, 0.035, 0.45), M(c.scarf), 0.07, -0.04, 0.23);
 
-  Object.assign(root.userData, { tilt, board, body, torso, armL, armR, legL, legR, head, scarf, sc1, sc2, flames, beam, under, stripMat, ears, charId: def.id });
+  Object.assign(root.userData, { tilt, board, body, torso, trunk, shoes, armL, armR, legL, legR, head, scarf, sc1, sc2, flames, beam, under, stripMat, ears, charId: def.id, trunkScale: trunk.scale.clone() });
   return root;
 }
 
@@ -234,11 +234,55 @@ export function poseRider(rider, s) {
   u.under.position.y = s.groundGap !== undefined ? -s.groundGap + 0.05 : 0.05;
   u.stripMat.emissiveIntensity = 1.6 + (s.boost ? 2 : 0) + Math.sin(t * 8) * 0.3;
   applyEmote(rider, s.emote || null, t);
+  setBelly(rider, s.belly || 0);
+}
+
+// 🥟 많이 먹으면 배가 볼록 (0~1)
+export function setBelly(rider, k) {
+  const u = rider.userData; if (!u.trunk) return;
+  const b = 1 + 0.45 * Math.max(0, Math.min(1, k));
+  u.trunk.scale.set(u.trunkScale.x * b, u.trunkScale.y * (1 + 0.08 * k), u.trunkScale.z * b * 1.08);
 }
 
 // 15. 결과 표정: 'cheer' = 두 팔 번쩍 들고 폴짝폴짝 · 'cry' = 고개 숙이고 눈물 뚝뚝
+const REST = new Set(['sit', 'sitEat', 'lie', 'lieEat', 'burp', 'lieBurp']);
 export function applyEmote(rider, emote, t) {
   const u = rider.userData;
+  // 🥟 쉼터 자세: 보드를 내려놓고 앉거나 눕는다
+  const rest = REST.has(emote);
+  if (u.board) { u.board.visible = !rest; u.beam.visible = !rest; u.under.visible = !rest; }
+  if (!u.legBase) u.legBase = [u.legL.position.clone(), u.legR.position.clone(), u.shoes[0].position.clone(), u.shoes[1].position.clone()];
+  u.tilt.position.y = 0;
+  if (!rest) { u.legL.position.copy(u.legBase[0]); u.legR.position.copy(u.legBase[1]); u.shoes[0].position.copy(u.legBase[2]); u.shoes[1].position.copy(u.legBase[3]); }
+  if (rest) {
+    if (u.tears) for (const d of u.tears) d.visible = false;
+    const lying = emote === 'lie' || emote === 'lieEat' || emote === 'lieBurp';
+    const breath = Math.sin(t * 2.2) * 0.02;
+    u.tilt.rotation.z = 0;
+    // 다리를 앞으로 쭉 (앉기) / 그대로 (눕기)
+    for (const [leg, base, sh, shBase] of [[u.legL, u.legBase[0], u.shoes[0], u.legBase[2]], [u.legR, u.legBase[1], u.shoes[1], u.legBase[3]]]) {
+      if (lying) { leg.position.copy(base); leg.rotation.x = 0.05; sh.position.copy(shBase); }
+      else { leg.position.set(base.x, 0.6, -0.22); leg.rotation.x = -Math.PI / 2 + 0.15; sh.position.set(shBase.x, 0.58, -0.48); }
+    }
+    if (lying) {
+      u.tilt.rotation.x = Math.PI / 2 - 0.12; u.tilt.position.y = 0.32;
+      u.body.position.y = breath; u.torso.rotation.x = 0;
+      u.armL.rotation.set(Math.PI - 0.3, 0, -0.9);              // 팔베개
+      u.head.rotation.x = emote === 'lieBurp' ? -0.4 : -0.15; u.head.rotation.z = Math.sin(t * 0.8) * 0.1;
+    } else {
+      u.body.position.y = -0.42 + breath; u.torso.rotation.x = emote === 'burp' ? 0.35 : 0.08;
+      u.armL.rotation.set(0.25, 0, -0.35);
+      u.head.rotation.x = emote === 'burp' ? -0.45 : 0.05; u.head.rotation.z = Math.sin(t * 1.1) * 0.08;
+    }
+    if (emote === 'sitEat' || emote === 'lieEat') {
+      const chew = Math.max(0, Math.sin(t * 7));
+      u.armR.rotation.set(2.15 + chew * 0.25, 0, -0.55);       // 오른손으로 냠냠
+      u.head.rotation.x += chew * 0.06;
+    } else if (emote === 'burp' || emote === 'lieBurp') {
+      u.armR.rotation.set(0.3, 0, 0.9); u.armL.rotation.set(0.3, 0, -0.9); // 배 쓰다듬기
+    } else u.armR.rotation.set(0.25, 0, 0.35);
+    return;
+  }
   if (!u.tears && emote === 'cry') {
     const tm = new THREE.MeshStandardMaterial({ color: 0x7fd4ff, emissive: 0x2a8ad0, emissiveIntensity: 0.8, transparent: true, opacity: 0.9 });
     u.tears = [-1, 1, -1, 1].map((s, i) => { const d = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), tm); d.scale.set(1, 1.5, 1); d.userData = { s, ph: i * 0.5 }; u.head.add(d); return d; });

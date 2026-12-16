@@ -1,5 +1,5 @@
 // 화면 위 가운데 '아이템 바'(아이템 5칸 + 니트로 + 드리프트) · 아이템 도감 · 게임 중 조작법(❔ / H)
-import { ITEM_DEFS, MAX_ITEMS } from './items.js?v=7';
+import { ITEM_DEFS, MAX_ITEMS } from './items.js?v=9';
 
 export const CONTROLS_HTML = '<div class="ctl-grid">'
   + '<div><kbd>W</kbd><kbd>↑</kbd><span>앞으로</span></div>'

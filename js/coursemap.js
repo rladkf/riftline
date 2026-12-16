@@ -1,7 +1,7 @@
 // 🗺 코스 미리보기 지도 — 코스의 길과 관문 순서(①②③…)를 한눈에 보여 준다
 // 메뉴의 '코스 보기', 스테이지 설명, 온라인 대기실, 출발 카운트다운에서 함께 쓴다
-import { BOT_ROUTES, CHECKPOINTS, FINISH, START, RINGS, MONSTER_KEYS } from './course.js?v=7';
-import { getLayout, GATES } from './layouts.js?v=7';
+import { BOT_ROUTES, CHECKPOINTS, FINISH, START, RINGS, MONSTER_KEYS } from './course.js?v=9';
+import { getLayout, GATES } from './layouts.js?v=9';
 
 export const NUM = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
 const TAGS = new Set(['pier', 'ramp', 'quay', 'plaza', 'eastpier', 'npier', 'breakwater', 'brkpad', 'islet', 'land', 'boat', 'startpad', 'cranedeck', 'walk', 'quay2', 'tent']);
