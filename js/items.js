@@ -1,4 +1,4 @@
-// 21. 아이템 — ❓상자, 바나나 껍질, 갈매기 택시
+// 21. 아이템 — ❓무지개 아이템 상자, 바나나 껍질, 갈매기 택시
 import * as THREE from 'three';
 import { ITEM_SPOTS } from './extras.js';
 
@@ -18,7 +18,8 @@ const POOL = [['rocket', 14], ['jump', 12], ['dash', 14], ['gull', 7], ['banana'
 // behind: 뒤처져 있으면 좋은 아이템이 더 잘 나온다
 export function rollItem(behind = false) {
   const pool = POOL.map(([id, w]) => [id, behind && (id === 'gull' || id === 'rocket') ? w * 2.2 : w]);
-  const total = pool.reduce((a, p) => a + p[1], 0); let r = Math.random() * total;
+  const total = pool.reduce((a, p) => a + p[1], 0);
+  let r = Math.random() * total;
   for (const [id, w] of pool) { r -= w; if (r <= 0) return id; }
   return 'dash';
 }
@@ -28,15 +29,25 @@ function makeBoxTex() {
   const grd = g.createLinearGradient(0, 0, 128, 128);
   grd.addColorStop(0, '#ff6ad5'); grd.addColorStop(0.35, '#ffd24a'); grd.addColorStop(0.7, '#4ff3e3'); grd.addColorStop(1, '#7a7dff');
   g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 8; g.strokeRect(6, 6, 116, 116);
+  g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 8; g.strokeRect(6, 6, 116, 116);
   g.fillStyle = '#ffffff'; g.font = 'bold 92px "Jua", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.lineWidth = 8; g.strokeStyle = 'rgba(60,20,80,0.8)'; g.strokeText('?', 64, 70); g.fillText('?', 64, 70);
+  g.lineWidth = 8; g.strokeStyle = 'rgba(60,20,80,0.85)'; g.strokeText('?', 64, 70); g.fillText('?', 64, 70);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 function makeGlowTex() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
   const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,0.9)'); r.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+}
+// 상자 위에 띄우는 "🎁 아이템" 글씨
+function makeLabelTex() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 72; const g = c.getContext('2d');
+  g.fillStyle = 'rgba(40, 10, 70, 0.85)';
+  g.beginPath(); g.moveTo(20, 4); g.arcTo(252, 4, 252, 68, 30); g.arcTo(252, 68, 4, 68, 30); g.arcTo(4, 68, 4, 4, 30); g.arcTo(4, 4, 252, 4, 30); g.fill();
+  g.strokeStyle = '#ffd24a'; g.lineWidth = 5; g.stroke();
+  g.fillStyle = '#fff2a8'; g.font = 'bold 40px "Jua", "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('🎁 아이템', 128, 38);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
 function makeBanana() {
@@ -57,10 +68,14 @@ function makeGull() {
   const g = new THREE.Group();
   const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
   const grey = new THREE.MeshStandardMaterial({ color: 0x9aa4b0, roughness: 0.6 });
-  const bodyM = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 10), white); bodyM.scale.set(0.9, 0.8, 1.6); g.add(bodyM);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 10), white); body.scale.set(0.9, 0.8, 1.6); g.add(body);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), white); head.position.set(0, 0.35, -0.85); g.add(head);
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.4, 8), new THREE.MeshStandardMaterial({ color: 0xffa53a })); beak.rotation.x = -Math.PI / 2; beak.position.set(0, 0.3, -1.3); g.add(beak);
-  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), new THREE.MeshBasicMaterial({ color: 0x111111 })); e.position.set(s * 0.2, 0.45, -1.1); g.add(e); }
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.4, 8), new THREE.MeshStandardMaterial({ color: 0xffa53a }));
+  beak.rotation.x = -Math.PI / 2; beak.position.set(0, 0.3, -1.3); g.add(beak);
+  for (const s of [-1, 1]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), new THREE.MeshBasicMaterial({ color: 0x111111 }));
+    e.position.set(s * 0.2, 0.45, -1.1); g.add(e);
+  }
   const wings = [];
   for (const s of [-1, 1]) {
     const pivot = new THREE.Group(); pivot.position.set(s * 0.4, 0.15, 0); g.add(pivot);
@@ -69,7 +84,6 @@ function makeGull() {
     wings.push({ pivot, s });
   }
   g.userData.wings = wings;
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return g;
 }
 
@@ -77,9 +91,12 @@ export class Items {
   constructor(scene) {
     this.scene = scene; this.boxes = []; this.bananas = []; this.seq = 0; this.enabled = false;
     const tex = makeBoxTex();
-    this.boxGeo = new THREE.BoxGeometry(1.5, 1.5, 1.5);
-    this.boxMat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55, transparent: true, opacity: 0.93, roughness: 0.3 });
-    this.glowMat = new THREE.SpriteMaterial({ map: makeGlowTex(), color: 0xffe9ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.boxGeo = new THREE.BoxGeometry(1.8, 1.8, 1.8);
+    this.boxMat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.6, transparent: true, opacity: 0.95, roughness: 0.3 });
+    this.glowMat = new THREE.SpriteMaterial({ map: makeGlowTex(), color: 0xffe9ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.labelMat = new THREE.SpriteMaterial({ map: makeLabelTex(), transparent: true, depthWrite: false });
+    this.ringGeo = new THREE.RingGeometry(1.5, 2.0, 32);
+    this.ringMat = new THREE.MeshBasicMaterial({ color: 0xff8ae8, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
     this.bananaProto = makeBanana();
     this.gull = makeGull(); this.gull.visible = false; scene.add(this.gull);
   }
@@ -90,80 +107,5 @@ export class Items {
       for (const s of ITEM_SPOTS) {
         const g = new THREE.Group();
         const m = new THREE.Mesh(this.boxGeo, this.boxMat); m.castShadow = true; g.add(m);
-        const glow = new THREE.Sprite(this.glowMat); glow.scale.set(4, 4, 1); g.add(glow);
-        const base = Array.isArray(s) ? new THREE.Vector3(s[0], s[1] + 1.6, s[2]) : null;
-        if (base) g.position.copy(base);
-        this.scene.add(g);
-        this.boxes.push({ g, m, base, spot: s, active: true, timer: 0, ph: Math.random() * 6, pop: 1 });
-      }
-    }
-    bananaList.forEach((p, i) => this.addBanana(p[0], p[1], p[2], { id: 'fix' + i, life: Infinity }));
-  }
-
-  clear() {
-    for (const b of this.boxes) this.scene.remove(b.g);
-    for (const b of this.bananas) this.scene.remove(b.g);
-    this.boxes = []; this.bananas = [];
-    this.gull.visible = false;
-  }
-
-  update(t, dt, monster) {
-    this.boxMat.emissive.setHSL((t * 0.15) % 1, 0.7, 0.55);
-    for (const b of this.boxes) {
-      if (!b.active) { b.timer -= dt; if (b.timer <= 0) { b.active = true; b.g.visible = true; b.pop = 0; } }
-      if (b.spot.m !== undefined) {
-        if (monster) { monster.surfacePoint(b.spot.m, b.spot.q || 0, b.g.position); b.g.position.y += 1.8; }
-      } else b.g.position.y = b.base.y + Math.sin(t * 2.2 + b.ph) * 0.25;
-      b.m.rotation.set(t * 0.9 + b.ph, t * 1.3 + b.ph, 0);
-      if (b.pop < 1) { b.pop = Math.min(1, b.pop + dt * 3); b.g.scale.setScalar(b.pop); }
-    }
-    for (let i = this.bananas.length - 1; i >= 0; i--) {
-      const b = this.bananas[i];
-      if (b.grace > 0) b.grace -= dt;
-      if (b.life !== Infinity) { b.life -= dt; if (b.life <= 0) { this.scene.remove(b.g); this.bananas.splice(i, 1); } }
-    }
-  }
-
-  // 플레이어가 ❓상자에 닿으면 그 위치를 돌려준다 (4초 뒤 다시 생김)
-  takeBox(pos, radius = 2.4) {
-    for (const b of this.boxes) {
-      if (!b.active) continue;
-      const p = b.g.position; const dx = pos.x - p.x, dy = pos.y + 1.1 - p.y, dz = pos.z - p.z;
-      if (dx * dx + dy * dy + dz * dz < radius * radius) { b.active = false; b.g.visible = false; b.timer = 4; return p.clone(); }
-    }
-    return null;
-  }
-
-  addBanana(x, y, z, o = {}) {
-    const id = o.id || ('b' + (++this.seq) + Math.random().toString(36).slice(2, 6));
-    if (this.bananas.some((b) => b.id === id)) return id;
-    const g = this.bananaProto.clone(); g.position.set(x, y + 0.12, z); g.rotation.y = Math.random() * 6; this.scene.add(g);
-    this.bananas.push({ id, g, pos: g.position, life: o.life === undefined ? 30 : o.life, owner: o.owner || null, grace: o.grace || 0 });
-    return id;
-  }
-
-  removeBanana(id) {
-    const i = this.bananas.findIndex((b) => b.id === id);
-    if (i >= 0) { this.scene.remove(this.bananas[i].g); this.bananas.splice(i, 1); }
-  }
-
-  // who가 방금 떨어뜨린 바나나(grace 중)는 밟지 않는다
-  hitBanana(pos, radius = 1.4, who = null) {
-    for (const b of this.bananas) {
-      if (b.owner && b.owner === who && b.grace > 0) continue;
-      const dx = pos.x - b.pos.x, dz = pos.z - b.pos.z;
-      if (Math.abs(pos.y - b.pos.y) < 1.6 && dx * dx + dz * dz < radius * radius) return b;
-    }
-    return null;
-  }
-
-  // 갈매기 택시 그림 (플레이어 머리 위에서 날갯짓)
-  updateGull(on, pos, yaw, t, scale = 1) {
-    this.gull.visible = on;
-    if (!on) return;
-    this.gull.position.set(pos.x, pos.y + 3.4 * scale, pos.z);
-    this.gull.rotation.y = yaw;
-    this.gull.scale.setScalar(1.2 * scale);
-    for (const w of this.gull.userData.wings) w.pivot.rotation.z = w.s * Math.sin(t * 14) * 0.6;
-  }
-}
+        const glow = new THREE.Sprite(this.glowMat); glow.scale.set(4.5, 4.5, 1); g.add(glow);
+        const label = new THREE.Sprite(this.labelMat); label.scale.set(3.4, 0.95, 1); label.position.y = 2.0;
