@@ -1,45 +1,16 @@
-// 🏎 속도 단계 — 메뉴 위쪽(맵 선택 옆)에 '속도' 선택 상자를 자동으로 붙이고, 고른 값을 기억한다.
-const KEY = 'riftline.speed';
-export const SPEED_LEVELS = {
-  slow: { label: '🐢 연습 (느리게)', f: 0.75 },
-  normal: { label: '🚲 보통', f: 0.88 },
-  fast: { label: '🚀 빠름 (예전 속도)', f: 1.0 },
-};
+// 🏎 기본 속도 — 처음엔 천천히 달리고, 부스터·니트로·아이템을 써야 빨라지는 게임
+// SPEED_FACTOR 숫자를 바꾸면 게임 전체 속도가 바뀌어요 (1.0 = 맨 처음 버전 속도, 지금은 약 60km/h)
+export const SPEED_FACTOR = 0.62;
 
-let level = 'normal';
-try {
-  const saved = localStorage.getItem(KEY);
-  if (saved && SPEED_LEVELS[saved]) level = saved;
-} catch (e) { level = 'normal'; }
+export function speedFactor() { return SPEED_FACTOR; }
+export function speedLevel() { return 'base'; }
+export function onSpeedChange(fn) { fn(SPEED_FACTOR); }
 
-const listeners = [];
-export function speedFactor() { return SPEED_LEVELS[level].f; }
-export function speedLevel() { return level; }
-// 속도가 바뀔 때마다 fn(배율)을 불러 준다 (등록하자마자 한 번 바로 부름)
-export function onSpeedChange(fn) { listeners.push(fn); fn(speedFactor()); }
-
-function setLevel(v) {
-  if (!SPEED_LEVELS[v]) return;
-  level = v;
-  try { localStorage.setItem(KEY, v); } catch (e) { /* 저장 못 해도 계속 */ }
-  for (const fn of listeners) fn(speedFactor());
+// 예전 버전이 메뉴에 붙였던 '속도' 선택 상자와 저장값을 지운다
+function removeOldUI() {
+  const sel = document.getElementById('speedSel');
+  if (sel && sel.parentNode) sel.parentNode.remove();
 }
-
-function mountUI() {
-  const top = document.querySelector('.menu-top');
-  if (!top || document.getElementById('speedSel')) return;
-  const label = document.createElement('label');
-  label.textContent = '🏎 속도 ';
-  const sel = document.createElement('select');
-  sel.id = 'speedSel';
-  for (const [k, d] of Object.entries(SPEED_LEVELS)) {
-    const o = document.createElement('option'); o.value = k; o.textContent = d.label; sel.appendChild(o);
-  }
-  sel.value = level;
-  sel.addEventListener('change', () => { setLevel(sel.value); sel.blur(); });
-  label.appendChild(sel);
-  const net = document.getElementById('netState');
-  if (net && net.parentNode === top) top.insertBefore(label, net); else top.appendChild(label);
-}
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountUI);
-else mountUI();
+try { localStorage.removeItem('riftline.speed'); } catch (e) { /* 무시 */ }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', removeOldUI);
+else removeOldUI();
