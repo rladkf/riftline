@@ -1,6 +1,6 @@
 // 🥟 셩지엔빠오(生煎包) — 중국어 퀴즈를 맞히면 받는 군만두. 계정에 저장되고, 어느 맵에서든 한적한 쉼터에 가서 먹으며 쉴 수 있다.
 import * as THREE from 'three';
-import { DECK_Y } from './course.js?v=11';
+import { DECK_Y } from './course.js?v=12';
 
 // 쉼터: 경주 시간은 멈추고, 여기서 앉거나 누워 셩지엔빠오를 먹는다 (yaw = 바라보는 방향)
 export const REST_SPOTS = [
@@ -82,24 +82,63 @@ export function buildBao3D(face = true) {
   return g;
 }
 
-// ---------- 쉼터 소품: 돗자리 + 작은 상 + 찜통 접시 ----------
+// ---------- 대나무 찜기: 2단 바구니 + 위 칸에 김 나는 셩지엔빠오 + 옆에 기대 둔 뚜껑 ----------
+const STEAMER_TOP = 0.34;
+function bambooTex(rows) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = '#d9b26a'; g.fillRect(0, 0, 256, 64);
+  for (let x = 0; x < 256; x += 8) { g.fillStyle = x % 16 ? '#e6c27c' : '#c99a50'; g.fillRect(x, 0, 6, 64); }       // 대나무 살
+  g.fillStyle = 'rgba(120, 72, 24, .55)'; for (let i = 1; i < rows; i++) g.fillRect(0, (64 / rows) * i - 1, 256, 2);  // 엮은 줄
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.set(3, 1); return t;
+}
+function weaveTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = '#c99a50'; g.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 64; i += 8) { g.fillStyle = '#e2bd76'; g.fillRect(i, 0, 5, 64); g.fillStyle = 'rgba(160,110,50,.6)'; g.fillRect(0, i, 64, 3); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t;
+}
+function buildSteamer(S) {
+  const g = new THREE.Group(), R = 0.3, H = 0.15;
+  const wallM = S(0xffffff, { map: bambooTex(3), side: THREE.DoubleSide });
+  const rimM = S(0xa8743a), bottomM = S(0xffffff, { map: weaveTex() }), clothM = S(0xf7f1e2);
+  const tier = (y) => {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(R, R, H, 28, 1, true), wallM); w.position.y = y + H / 2; g.add(w);
+    for (const ry of [y + 0.012, y + H - 0.012]) { const r = new THREE.Mesh(new THREE.TorusGeometry(R, 0.018, 6, 28), rimM); r.rotation.x = Math.PI / 2; r.position.y = ry; g.add(r); }
+    const b = new THREE.Mesh(new THREE.CircleGeometry(R - 0.01, 28), bottomM); b.rotation.x = -Math.PI / 2; b.position.y = y + 0.02; g.add(b);
+  };
+  tier(0.02); tier(0.02 + H + 0.01);                                     // 2단으로 쌓은 바구니
+  const cloth = new THREE.Mesh(new THREE.CircleGeometry(R - 0.03, 24), clothM); cloth.rotation.x = -Math.PI / 2; cloth.position.y = 0.02 + H + 0.04; g.add(cloth);   // 위 칸 면포
+  [[0, -0.12], [0.11, 0.07], [-0.11, 0.07]].forEach(([x, z], i) => {     // 위 칸에 옹기종기 셩지엔빠오 3개
+    const b = buildBao3D(i === 0); b.scale.setScalar(0.34); b.position.set(x, 0.02 + H + 0.045, z); b.rotation.y = Math.PI + i * 0.5; g.add(b);
+  });
+  // 뚜껑: 살짝 볼록한 대나무 뚜껑을 찜기 옆에 비스듬히 기대 둠
+  const lid = new THREE.Group();
+  const lw = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.015, R + 0.015, 0.07, 28, 1, true), wallM); lid.add(lw);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(R + 0.015, 28, 8, 0, Math.PI * 2, 0, Math.PI / 2), S(0xffffff, { map: weaveTex() })); dome.scale.y = 0.22; dome.position.y = 0.035; lid.add(dome);
+  const lr = new THREE.Mesh(new THREE.TorusGeometry(R + 0.015, 0.02, 6, 28), rimM); lr.rotation.x = Math.PI / 2; lr.position.y = -0.03; lid.add(lr);
+  lid.rotation.set(0, 0, 1.18); lid.position.set(-0.42, R * 0.93, 0.04); g.add(lid);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+
+// ---------- 쉼터 소품: 돗자리 + 작은 상 + 접시 + 대나무 찜기 ----------
 export class RestProps {
   constructor(scene) {
     this.scene = scene; this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group);
     const S = (c, e) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.8 }, e || {}));
     const matTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { g.fillStyle = (i + j) % 2 ? '#e8404a' : '#fff2e0'; g.fillRect(i * 16, j * 16, 16, 16); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
     const mat = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.05, 2.6), S(0xffffff, { map: matTex })); mat.position.y = 0.03; mat.receiveShadow = true; this.group.add(mat);
-    const table = new THREE.Group(); table.position.set(0, 0, -0.85); this.group.add(table);
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.08, 20), S(0x8a3a1a)); top.position.y = 0.42; top.castShadow = true; table.add(top);
-    for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 6), S(0x5a2a10)); l.position.set(Math.cos(i * 2.1) * 0.5, 0.2, Math.sin(i * 2.1) * 0.5); table.add(l); }
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.5, 0.05, 24), S(0xffffff, { roughness: 0.3 })); plate.position.y = 0.48; table.add(plate);
-    const steamer = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.22, 16, 1, true), S(0xd9b070, { side: THREE.DoubleSide })); steamer.position.set(-0.5, 0.57, -0.32); table.add(steamer);
-    const tea = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.14, 10), S(0xf0f0f0, { roughness: 0.2 })); tea.position.set(0.5, 0.53, -0.3); table.add(tea);
+    const table = new THREE.Group(); table.position.set(0, 0, -0.95); this.group.add(table);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.08, 20), S(0x8a3a1a)); top.position.y = 0.3; top.castShadow = true; table.add(top);
+    for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.28, 6), S(0x5a2a10)); l.position.set(Math.cos(i * 2.1) * 0.5, 0.14, Math.sin(i * 2.1) * 0.5); table.add(l); }
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.5, 0.05, 24), S(0xffffff, { roughness: 0.3 })); plate.position.y = 0.36; table.add(plate);
+    this.steamer = buildSteamer(S); this.steamer.position.set(-1.12, 0.055, -0.62); this.steamer.rotation.y = 0.4; this.group.add(this.steamer);
+    const tea = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.14, 10), S(0xf0f0f0, { roughness: 0.2 })); tea.position.set(0.5, 0.41, -0.3); table.add(tea);
     this.table = table; this.buns = [];
     // 김(스팀)
     const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,0.7)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64);
     this.steamMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false });
-    this.steam = []; for (let i = 0; i < 6; i++) { const s = new THREE.Sprite(this.steamMat.clone()); s.scale.set(0.4, 0.4, 1); table.add(s); this.steam.push({ s, ph: i / 6 }); }
+    this.steam = []; for (let i = 0; i < 6; i++) { const s = new THREE.Sprite(this.steamMat.clone()); s.scale.set(0.4, 0.4, 1); this.steamer.add(s); this.steam.push({ s, ph: i / 6 }); }
   }
   // 접시 위 만두 개수 (최대 12개까지 보여 줌)
   setPlate(n) {
@@ -109,7 +148,7 @@ export class RestProps {
     for (let i = 0; i < show; i++) {
       const b = buildBao3D(true); const ring = i < 6 ? 0 : 1; const k = ring ? i - 6 : i; const cnt = ring ? Math.max(1, show - 6) : Math.min(6, show);
       const a = (k / cnt) * Math.PI * 2 + ring * 0.5; const rad = show === 1 ? 0 : ring ? 0.16 : 0.34;
-      b.position.set(Math.cos(a) * rad, 0.5 + ring * 0.12, Math.sin(a) * rad); b.rotation.y = -a + Math.PI / 2; b.scale.setScalar(0.7);
+      b.position.set(Math.cos(a) * rad, 0.38 + ring * 0.12, Math.sin(a) * rad); b.rotation.y = -a + Math.PI / 2; b.scale.setScalar(0.7);
       this.table.add(b); this.buns.push(b);
     }
   }
@@ -118,7 +157,7 @@ export class RestProps {
   }
   hide() { this.group.visible = false; }
   update(t) {
-    for (const o of this.steam) { const k = (t * 0.35 + o.ph) % 1; o.s.position.set(-0.5 + Math.sin(k * 6 + o.ph * 9) * 0.1, 0.68 + k * 1.1, -0.32); o.s.material.opacity = 0.45 * (1 - k); o.s.scale.setScalar(0.3 + k * 0.5); }
-    this.buns.forEach((b, i) => { b.position.y = (i < 6 ? 0.5 : 0.62) + Math.abs(Math.sin(t * 3 + i)) * 0.02; });
+    for (const o of this.steam) { const k = (t * 0.35 + o.ph) % 1; o.s.position.set(Math.sin(k * 6 + o.ph * 9) * 0.1, STEAMER_TOP + 0.05 + k * 1.1, 0); o.s.material.opacity = 0.5 * (1 - k); o.s.scale.setScalar(0.3 + k * 0.5); }
+    this.buns.forEach((b, i) => { b.position.y = (i < 6 ? 0.38 : 0.5) + Math.abs(Math.sin(t * 3 + i)) * 0.02; });
   }
 }

@@ -4,31 +4,31 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ColliderWorld } from './physics.js?v=11';
-import { KayKit } from './assets.js?v=11';
-import { World, waveHeight, makeTextSprite } from './world.js?v=11';
-import { Monster } from './monster.js?v=11';
-import { Player, PHYS, angDiff } from './player.js?v=11';
-import { Bot, BOT_PROFILES } from './bots.js?v=11';
-import { Particles } from './fx.js?v=11';
-import { Sfx } from './audio.js?v=11';
-import { Save } from './save.js?v=11';
-import { Net } from './net.js?v=11';
-import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js?v=11';
-import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js?v=11';
-import { ROUTE_GATES, BANANA_POOL, recKey, boardKey } from './extras.js?v=11';
-import { LAYOUTS, GATES, getLayout, randomLayoutId } from './layouts.js?v=11';
-import { isBad, BAD_MSG, cleanChat } from './filter.js?v=11';
-import { drawCourseMap, gateStepsHtml, NUM } from './coursemap.js?v=11';
-import { drawBao, buildBao3D, RestProps, REST_SPOTS, baoTitle } from './bao.js?v=11';
-import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider, createResultStage, chewGate, CHEW_RATE } from './characters.js?v=11';
-import { Items, ITEM_DEFS, MAX_ITEMS, rollItem } from './items.js?v=11';
-import { Chaser } from './chaser.js?v=11';
-import { extendWorld } from './world-ext.js?v=11';
-import { Chinatown } from './chinatown.js?v=11';
-import { Tutorial } from './tutorial.js?v=11';
-import { setupTouch } from './touch.js?v=11';
-import { setupHudExtra } from './hud-extra.js?v=11';
+import { ColliderWorld } from './physics.js?v=12';
+import { KayKit } from './assets.js?v=12';
+import { World, waveHeight, makeTextSprite } from './world.js?v=12';
+import { Monster } from './monster.js?v=12';
+import { Player, PHYS, angDiff } from './player.js?v=12';
+import { Bot, BOT_PROFILES } from './bots.js?v=12';
+import { Particles } from './fx.js?v=12';
+import { Sfx } from './audio.js?v=12';
+import { Save } from './save.js?v=12';
+import { Net } from './net.js?v=12';
+import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js?v=12';
+import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js?v=12';
+import { ROUTE_GATES, BANANA_POOL, recKey, boardKey } from './extras.js?v=12';
+import { LAYOUTS, GATES, getLayout, randomLayoutId } from './layouts.js?v=12';
+import { isBad, BAD_MSG, cleanChat } from './filter.js?v=12';
+import { drawCourseMap, gateStepsHtml, NUM } from './coursemap.js?v=12';
+import { drawBao, buildBao3D, RestProps, REST_SPOTS, baoTitle } from './bao.js?v=12';
+import { CHARACTERS, getChar, statsOf, STAT_LABELS, createPreview, buildRider, poseRider, createResultStage, chewGate, CHEW_RATE } from './characters.js?v=12';
+import { Items, ITEM_DEFS, MAX_ITEMS, rollItem } from './items.js?v=12';
+import { Chaser } from './chaser.js?v=12';
+import { extendWorld } from './world-ext.js?v=12';
+import { Chinatown } from './chinatown.js?v=12';
+import { Tutorial } from './tutorial.js?v=12';
+import { setupTouch } from './touch.js?v=12';
+import { setupHudExtra } from './hud-extra.js?v=12';
 
 window.__riftlineBooted = true;
 PHYS.WIRE_RANGE = 50; // 3. 고리는 50m 안에서만 걸린다 (빵빵은 능력으로 65m)
@@ -1705,7 +1705,7 @@ function updateRest(dt) {
   if (!r.held && r.queue > 0 && r.walkT >= WALK_IN && Save.baos(game.nick).have > 0) {
     const have = Save.baos(game.nick).have, src = restProps.buns[Math.min(12, have) - 1];
     r.held = buildBao3D(true); scene.add(r.held); r.eatT = 0; r.bites = 0; r.pulse = 0; r.popped = false;
-    r.bunFrom = src ? src.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(sp.pos[0] - Math.sin(sp.yaw) * 0.8, sp.pos[1] + 0.55, sp.pos[2] - Math.cos(sp.yaw) * 0.8);
+    r.bunFrom = src ? src.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(sp.pos[0] - Math.sin(sp.yaw) * 0.9, sp.pos[1] + 0.42, sp.pos[2] - Math.cos(sp.yaw) * 0.9);
     r.srcBun = src || null;
   }
   let stage = null;
@@ -1782,12 +1782,12 @@ function burpAndGo() {
 function restCamera(dt, snap) {
   const r = game.rest, sp = r.spot; if (!sp) return;
   const lie = r.pose === 'lie';
-  _restAnchor.set(sp.pos[0], sp.pos[1] + (lie ? 0.55 : 1.0), sp.pos[2]);
+  _restAnchor.set(sp.pos[0], sp.pos[1] + (lie ? 0.55 : 0.82), sp.pos[2]);
   if (lie) { _restAnchor.x += Math.sin(sp.yaw) * 0.7; _restAnchor.z += Math.cos(sp.yaw) * 0.7; }
   orbit.idle += dt;
   if (!orbit.drag && orbit.idle > 4) orbit.yaw += dt * 0.15;   // 가만히 두면 천천히 빙글
   const yaw = sp.yaw + (lie ? Math.PI / 2 : -0.38) + orbit.yaw;   // 처음엔 캐릭터 앞(비스듬히)·옆에서 크게 바라봄
-  const dist = 3.6 * orbit.zoom, pt = clamp(orbit.pitch + (lie ? 0.45 : 0.12), -0.05, 1.3);
+  const dist = 3.6 * orbit.zoom, pt = clamp(orbit.pitch + (lie ? 0.45 : 0.22), -0.05, 1.3);
   camera.position.set(_restAnchor.x - Math.sin(yaw) * dist * Math.cos(pt), _restAnchor.y + dist * Math.sin(pt), _restAnchor.z - Math.cos(yaw) * dist * Math.cos(pt));
   camera.lookAt(_restAnchor);
   camera.fov += (55 - camera.fov) * Math.min(1, snap ? 1 : dt * 3); camera.updateProjectionMatrix();
@@ -2372,7 +2372,7 @@ function scrollTopOnOpen() {
 window.__rift = {
   game, startStage, makeStage, setChapter, startRace, enterMenu, camera, input, Net, setQuality, colliders, PHYS,
   get sfx() { return sfx; }, get player() { return player; }, get monster() { return monster; },
-  get world() { return world; }, get ext() { return ext; }, get bots() { return bots; },
+  get world() { return world; }, get orbit() { return orbit; }, get ext() { return ext; }, get bots() { return bots; },
   get chinatown() { return chinatown; }, get items() { return items; },
   // 시험용: 화면 없이 경주를 빨리 돌린다
   restTick(n, dt = 1 / 60) { game.restHold = true; for (let i = 0; i < n && game.state === 'resting'; i++) { game.visualT += dt; updateRest(dt); } },

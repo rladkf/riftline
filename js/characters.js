@@ -247,24 +247,48 @@ export function setBelly(rider, k) {
 // 🥟 쉼터 동작: 관절마다 스프링으로 부드럽게 옮겨 가서 '진짜 그 동작'처럼 보이게 한다
 const REST = new Set(['walk', 'sit', 'sitEat', 'lie', 'lieEat', 'burp', 'lieBurp']);
 const LIE = Math.PI / 2 - 0.12;
+// 쉼터 전용 '무릎 있는 다리': 엉덩이 → 허벅지 → 무릎 → 종아리 → 발 (평소 다리는 통짜라 앉으면 꺾여 보여서)
+function jointLegs(u) {
+  if (u.jl) return u.jl;
+  const pants = u.legL.material, shoeM = u.shoes[0].material;
+  const legs = [-1, 1].map((s) => {
+    const hip = new THREE.Group(); hip.position.set(s * 0.15, 0.84, 0.02); u.body.add(hip);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), pants); hip.add(ball);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.09, 4, 10), pants); thigh.position.y = -0.1; hip.add(thigh);
+    const knee = new THREE.Group(); knee.position.y = -0.2; hip.add(knee);
+    const kball = new THREE.Mesh(new THREE.SphereGeometry(0.107, 12, 10), pants); knee.add(kball);
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.102, 0.09, 4, 10), pants); shin.position.y = -0.1; knee.add(shin);
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), shoeM); foot.scale.set(1, 0.6, 1.4); foot.position.set(0, -0.2, -0.06); knee.add(foot);
+    for (const m of [ball, thigh, kball, shin, foot]) m.castShadow = true;
+    hip.visible = false;
+    return { hip, knee };
+  });
+  u.jl = legs; return legs;
+}
+function useJointLegs(u, on) {
+  if (!u.jl && !on) return;
+  const jl = jointLegs(u);
+  for (const l of jl) l.hip.visible = on;
+  u.legL.visible = u.legR.visible = !on; u.shoes[0].visible = u.shoes[1].visible = !on;
+}
 function restChannels(u) {
+  const jl = jointLegs(u);
   return [
     [u.tilt.rotation, 'x', 40], [u.tilt.position, 'y', 40], [u.body.position, 'y', 60], [u.torso.rotation, 'x', 70], [u.torso.rotation, 'y', 70],
     [u.armL.rotation, 'x', 150], [u.armL.rotation, 'y', 150], [u.armL.rotation, 'z', 150],
     [u.armR.rotation, 'x', 170], [u.armR.rotation, 'y', 170], [u.armR.rotation, 'z', 170],
     [u.head.rotation, 'x', 90], [u.head.rotation, 'y', 90],
-    [u.legL.position, 'y', 60], [u.legL.position, 'z', 60], [u.legL.rotation, 'x', 60],
-    [u.legR.position, 'y', 60], [u.legR.position, 'z', 60], [u.legR.rotation, 'x', 60],
-    [u.shoes[0].position, 'y', 60], [u.shoes[0].position, 'z', 60], [u.shoes[1].position, 'y', 60], [u.shoes[1].position, 'z', 60],
+    [jl[0].hip.rotation, 'x', 70], [jl[0].knee.rotation, 'x', 70], [jl[1].hip.rotation, 'x', 70], [jl[1].knee.rotation, 'x', 70],
   ];
 }
 // 자세별 목표 각도 (팔: x+ = 앞으로 들기, 오른팔 z- = 안쪽으로 / 머리: x+ = 위를 봄)
 function restTargets(u, emote, eat) {
   const lying = emote === 'lie' || emote === 'lieEat' || emote === 'lieBurp';
-  const B = u.legBase, st = eat && eat.stage;
-  const T = { tiltX: 0, tiltY: 0, bodyY: -0.42, torsoX: 0.08, torsoY: 0, aL: [0.35, 0, -0.3], aR: [0.35, 0, 0.3], headX: 0.05, headY: 0, legs: 'sit' };
-  if (emote === 'walk') Object.assign(T, { bodyY: 0, torsoX: -0.06, aL: [0, 0, -0.18], aR: [0, 0, 0.18], headX: 0, legs: 'stand' });
-  else if (lying) Object.assign(T, { tiltX: LIE, tiltY: 0.32, bodyY: 0, torsoX: 0, aL: [Math.PI - 0.3, 0, -0.9], aR: [0.25, 0, 0.35], headX: -0.15, legs: 'straight' });
+  const st = eat && eat.stage;
+  // 앉기: 엉덩이를 돗자리에 붙이고 무릎을 살짝 세워 앉음
+  const T = { tiltX: 0, tiltY: 0, bodyY: -0.67, torsoX: 0.06, torsoY: 0, aL: [0.45, 0, -0.32], aR: [0.45, 0, 0.32], headX: 0.05, headY: 0, legs: [1.9, -1.25, 1.85, -1.2] };
+  if (emote === 'walk') Object.assign(T, { bodyY: 0, torsoX: -0.06, aL: [0, 0, -0.18], aR: [0, 0, 0.18], headX: 0, legs: [0, 0, 0, 0] });
+  else if (lying) Object.assign(T, { tiltX: LIE, tiltY: 0.32, bodyY: 0, torsoX: 0, aL: [Math.PI - 0.3, 0, -0.9], aR: [0.25, 0, 0.35], headX: -0.15, legs: [0.45, -0.75, 0.1, -0.12] });   // 한쪽 무릎 세우고 느긋하게
   if (emote === 'burp') Object.assign(T, { torsoX: 0.35, headX: 0.4, aL: [0.6, 0, 0.42], aR: [0.6, 0, -0.42] });          // 뒤로 젖히고 배 통통
   if (emote === 'lieBurp') Object.assign(T, { headX: 0.25, aL: [0.7, 0, 0.5], aR: [0.7, 0, -0.5] });
   if (st) {
@@ -280,11 +304,6 @@ function restTargets(u, emote, eat) {
       if (!lying) T.headX = 0.12;
     }
   }
-  T.leg = (i) => {
-    const base = B[i], sh = B[2 + i];
-    if (T.legs === 'sit') return [0.6, -0.22, -Math.PI / 2 + 0.15, 0.58, -0.48];
-    return [base.y, base.z, T.legs === 'straight' ? 0.05 : 0, sh.y, sh.z];
-  };
   return T;
 }
 // 오물오물 박자: 3.4초마다 2.6초 씹고 잠깐 쉼 (소리도 같은 박자 — main.js)
@@ -326,20 +345,19 @@ export function applyEmote(rider, emote, t) {
       const ch = restChannels(u);
       u.rs = { ch, x: u.rs && u.rs.exit !== undefined ? u.rs.x : ch.map(([o, k]) => o[k]), v: ch.map(() => 0) };
     }
+    useJointLegs(u, true);
     const T = restTargets(u, emote, u.eat);
-    const L = T.leg(0), R = T.leg(1);
-    const tgt = [T.tiltX, T.tiltY, T.bodyY, T.torsoX, T.torsoY, ...T.aL, ...T.aR, T.headX, T.headY,
-      L[0], L[1], L[2], R[0], R[1], R[2], L[3], L[4], R[3], R[4]];
+    const tgt = [T.tiltX, T.tiltY, T.bodyY, T.torsoX, T.torsoY, ...T.aL, ...T.aR, T.headX, T.headY, ...T.legs];
     restStep(u.rs, tgt, dt); restWrite(u, u.rs);
     // 살아 있는 느낌: 숨쉬기 · 고개 까딱 · 걷기 · 오물오물
     const lying = T.tiltX > 1;
     u.body.position.y += Math.sin(t * 2.2) * 0.02;
     u.head.rotation.z = Math.sin(t * (lying ? 0.8 : 1.1)) * 0.08;
     if (emote === 'walk') {
-      const w = Math.sin(t * 9);
-      u.legL.rotation.x += w * 0.45; u.legR.rotation.x -= w * 0.45;
-      u.shoes[0].position.z -= w * 0.16; u.shoes[1].position.z += w * 0.16;
-      u.shoes[0].position.y += Math.max(0, w) * 0.07; u.shoes[1].position.y += Math.max(0, -w) * 0.07;
+      // 걸음: 허벅지를 번갈아 앞뒤로, 뒤로 가는 다리는 무릎을 접어 발을 든다
+      const w = Math.sin(t * 9), jl = u.jl;
+      jl[0].hip.rotation.x += w * 0.5; jl[1].hip.rotation.x -= w * 0.5;
+      jl[0].knee.rotation.x -= Math.max(0, -Math.cos(t * 9 + 0.6)) * 0.8; jl[1].knee.rotation.x -= Math.max(0, Math.cos(t * 9 + 0.6)) * 0.8;
       u.armL.rotation.x -= w * 0.5; u.armR.rotation.x += w * 0.5;
       u.body.position.y += Math.abs(Math.cos(t * 9)) * 0.05;
     }
@@ -356,6 +374,7 @@ export function applyEmote(rider, emote, t) {
     return;
   }
   // 쉼터에서 일어날 때: 보드 위 자세로 부드럽게 일어선다
+  if (u.jl && u.jl[0].hip.visible) useJointLegs(u, false);
   if (u.rs) {
     if (u.rs.exit === undefined) { u.rs.exit = 0; u.rs.v = u.rs.v.map(() => 0); }
     u.rs.exit += dt;
