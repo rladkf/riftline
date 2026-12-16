@@ -1,6 +1,6 @@
 // 🥟 셩지엔빠오(生煎包) — 중국어 퀴즈를 맞히면 받는 군만두. 계정에 저장되고, 어느 맵에서든 한적한 쉼터에 가서 먹으며 쉴 수 있다.
 import * as THREE from 'three';
-import { DECK_Y } from './course.js?v=9';
+import { DECK_Y } from './course.js?v=11';
 
 // 쉼터: 경주 시간은 멈추고, 여기서 앉거나 누워 셩지엔빠오를 먹는다 (yaw = 바라보는 방향)
 export const REST_SPOTS = [
@@ -89,12 +89,12 @@ export class RestProps {
     const S = (c, e) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.8 }, e || {}));
     const matTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { g.fillStyle = (i + j) % 2 ? '#e8404a' : '#fff2e0'; g.fillRect(i * 16, j * 16, 16, 16); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
     const mat = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.05, 2.6), S(0xffffff, { map: matTex })); mat.position.y = 0.03; mat.receiveShadow = true; this.group.add(mat);
-    const table = new THREE.Group(); table.position.set(0, 0, -1.0); this.group.add(table);
+    const table = new THREE.Group(); table.position.set(0, 0, -0.85); this.group.add(table);
     const top = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.08, 20), S(0x8a3a1a)); top.position.y = 0.42; top.castShadow = true; table.add(top);
     for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 6), S(0x5a2a10)); l.position.set(Math.cos(i * 2.1) * 0.5, 0.2, Math.sin(i * 2.1) * 0.5); table.add(l); }
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.5, 0.05, 24), S(0xffffff, { roughness: 0.3 })); plate.position.y = 0.48; table.add(plate);
-    const steamer = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.22, 16, 1, true), S(0xd9b070, { side: THREE.DoubleSide })); steamer.position.set(0.55, 0.57, 0.35); table.add(steamer);
-    const tea = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.14, 10), S(0xf0f0f0, { roughness: 0.2 })); tea.position.set(-0.45, 0.53, 0.35); table.add(tea);
+    const steamer = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.22, 16, 1, true), S(0xd9b070, { side: THREE.DoubleSide })); steamer.position.set(-0.5, 0.57, -0.32); table.add(steamer);
+    const tea = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.14, 10), S(0xf0f0f0, { roughness: 0.2 })); tea.position.set(0.5, 0.53, -0.3); table.add(tea);
     this.table = table; this.buns = [];
     // 김(스팀)
     const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,0.7)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64);
@@ -118,7 +118,7 @@ export class RestProps {
   }
   hide() { this.group.visible = false; }
   update(t) {
-    for (const o of this.steam) { const k = (t * 0.35 + o.ph) % 1; o.s.position.set(Math.sin(k * 6 + o.ph * 9) * 0.12, 0.6 + k * 1.1, 0); o.s.material.opacity = 0.6 * (1 - k); o.s.scale.setScalar(0.3 + k * 0.5); }
+    for (const o of this.steam) { const k = (t * 0.35 + o.ph) % 1; o.s.position.set(-0.5 + Math.sin(k * 6 + o.ph * 9) * 0.1, 0.68 + k * 1.1, -0.32); o.s.material.opacity = 0.45 * (1 - k); o.s.scale.setScalar(0.3 + k * 0.5); }
     this.buns.forEach((b, i) => { b.position.y = (i < 6 ? 0.5 : 0.62) + Math.abs(Math.sin(t * 3 + i)) * 0.02; });
   }
 }

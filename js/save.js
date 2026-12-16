@@ -1,7 +1,7 @@
 // 로그인 + 기록 저장 — 이 브라우저(localStorage)에 저장하고,
 // 온라인 서버가 켜져 있으면 같은 닉네임·비밀번호로 어느 기기에서든 이어서 할 수 있게 동기화한다.
-import { Net } from './net.js?v=9';
-import { isBad } from './filter.js?v=9';
+import { Net } from './net.js?v=11';
+import { isBad } from './filter.js?v=11';
 
 const KEY = 'riftline.save.v1';
 const TUT_KEY = 'riftline.tutorialSeen';

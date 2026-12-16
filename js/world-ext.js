@@ -1,9 +1,9 @@
 // v2 월드 확장: 가벼운 바다, 착지할 수 있는 배, 등불 조각, 바리케이드, 루트 관문 표시
 // 기존 world.js는 그대로 두고, 만들어진 월드에 기능을 덧붙인다.
 import * as THREE from 'three';
-import { makeTextSprite, SEA } from './world.js?v=9';
-import { BOATS, BOAT_TYPES } from './extras.js?v=9';
-import { DECK_Y } from './course.js?v=9';
+import { makeTextSprite, SEA } from './world.js?v=11';
+import { BOATS, BOAT_TYPES } from './extras.js?v=11';
+import { DECK_Y } from './course.js?v=11';
 
 const FONT = '500 64px "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
 const CABINS = { fish: { from: 0.05, to: 0.35, h: 2.3, w: 0.6 }, ferry: { from: 0.05, to: 0.45, h: 2.8, w: 0.8 } };

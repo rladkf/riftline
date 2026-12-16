@@ -524,3 +524,7 @@ body.touch #hud #baoPop img { width: 70px; height: 70px; }
 body.touch .rest-keys { display: none; }
 
 #hud #hudBtns { flex-wrap: wrap; max-width: 250px; }
+
+/* 🥟 이번 경주에서 이미 쉼 */
+#hud #hbBao.used { opacity: .5; filter: grayscale(.7); }
+#hud #hbBao.used::after { content: '✓'; position: absolute; right: -4px; top: -6px; font-size: 13px; background: #2a8a4a; color: #fff; border-radius: 50%; width: 18px; height: 18px; line-height: 18px; text-align: center; }

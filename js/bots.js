@@ -1,9 +1,9 @@
 // 컴퓨터 라이벌 — 코스 경로를 따라 달리며 실수하면 바다에 빠진다. 밀치기·바나나에 반응한다
 import * as THREE from 'three';
-import { BOT_ROUTES, START, WATER_Y } from './course.js?v=9';
-import { buildRider, poseRider, statsOf } from './characters.js?v=9';
-import { makeTextSprite } from './world.js?v=9';
-import { speedFactor } from './speed.js?v=9';
+import { BOT_ROUTES, START, WATER_Y } from './course.js?v=11';
+import { buildRider, poseRider, statsOf } from './characters.js?v=11';
+import { makeTextSprite } from './world.js?v=11';
+import { speedFactor } from './speed.js?v=11';
 
 export const BOT_PROFILES = [
   { name: '모모', char: 'nyang' },

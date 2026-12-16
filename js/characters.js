@@ -244,44 +244,124 @@ export function setBelly(rider, k) {
   u.trunk.scale.set(u.trunkScale.x * b, u.trunkScale.y * (1 + 0.08 * k), u.trunkScale.z * b * 1.08);
 }
 
+// 🥟 쉼터 동작: 관절마다 스프링으로 부드럽게 옮겨 가서 '진짜 그 동작'처럼 보이게 한다
+const REST = new Set(['walk', 'sit', 'sitEat', 'lie', 'lieEat', 'burp', 'lieBurp']);
+const LIE = Math.PI / 2 - 0.12;
+function restChannels(u) {
+  return [
+    [u.tilt.rotation, 'x', 40], [u.tilt.position, 'y', 40], [u.body.position, 'y', 60], [u.torso.rotation, 'x', 70], [u.torso.rotation, 'y', 70],
+    [u.armL.rotation, 'x', 150], [u.armL.rotation, 'y', 150], [u.armL.rotation, 'z', 150],
+    [u.armR.rotation, 'x', 170], [u.armR.rotation, 'y', 170], [u.armR.rotation, 'z', 170],
+    [u.head.rotation, 'x', 90], [u.head.rotation, 'y', 90],
+    [u.legL.position, 'y', 60], [u.legL.position, 'z', 60], [u.legL.rotation, 'x', 60],
+    [u.legR.position, 'y', 60], [u.legR.position, 'z', 60], [u.legR.rotation, 'x', 60],
+    [u.shoes[0].position, 'y', 60], [u.shoes[0].position, 'z', 60], [u.shoes[1].position, 'y', 60], [u.shoes[1].position, 'z', 60],
+  ];
+}
+// 자세별 목표 각도 (팔: x+ = 앞으로 들기, 오른팔 z- = 안쪽으로 / 머리: x+ = 위를 봄)
+function restTargets(u, emote, eat) {
+  const lying = emote === 'lie' || emote === 'lieEat' || emote === 'lieBurp';
+  const B = u.legBase, st = eat && eat.stage;
+  const T = { tiltX: 0, tiltY: 0, bodyY: -0.42, torsoX: 0.08, torsoY: 0, aL: [0.35, 0, -0.3], aR: [0.35, 0, 0.3], headX: 0.05, headY: 0, legs: 'sit' };
+  if (emote === 'walk') Object.assign(T, { bodyY: 0, torsoX: -0.06, aL: [0, 0, -0.18], aR: [0, 0, 0.18], headX: 0, legs: 'stand' });
+  else if (lying) Object.assign(T, { tiltX: LIE, tiltY: 0.32, bodyY: 0, torsoX: 0, aL: [Math.PI - 0.3, 0, -0.9], aR: [0.25, 0, 0.35], headX: -0.15, legs: 'straight' });
+  if (emote === 'burp') Object.assign(T, { torsoX: 0.35, headX: 0.4, aL: [0.6, 0, 0.42], aR: [0.6, 0, -0.42] });          // 뒤로 젖히고 배 통통
+  if (emote === 'lieBurp') Object.assign(T, { headX: 0.25, aL: [0.7, 0, 0.5], aR: [0.7, 0, -0.5] });
+  if (st) {
+    if (st === 'reach') {
+      if (lying) Object.assign(T, { aR: [1.5, 0, -0.12], headX: 0.1 });                                                // 누워서 하늘로 손 뻗기
+      else Object.assign(T, { torsoX: -0.3, torsoY: 0.3, aR: [1.05, 0, -0.28], aL: [0.45, 0, -0.2], headX: -0.04 });  // 몸을 숙여 접시로
+    } else if (st === 'mouth' || st === 'bite') {
+      T.aR = [2.25, 0, -0.52];                                                                                         // 오른손을 입으로
+      if (st === 'bite') T.aL = lying ? [2.0, 0, 0.42] : [2.05, 0, 0.48];                                             // 두 손으로 꼭 잡고 앙!
+      if (!lying) Object.assign(T, { torsoX: -0.05, headX: -0.05 });
+    } else if (st === 'chew') {
+      T.aR = [0.62, 0, -0.38]; T.aL = lying ? [Math.PI - 0.3, 0, -0.9] : [0.62, 0, 0.38];                           // 배 위에 손 올리고 오물오물
+      if (!lying) T.headX = 0.12;
+    }
+  }
+  T.leg = (i) => {
+    const base = B[i], sh = B[2 + i];
+    if (T.legs === 'sit') return [0.6, -0.22, -Math.PI / 2 + 0.15, 0.58, -0.48];
+    return [base.y, base.z, T.legs === 'straight' ? 0.05 : 0, sh.y, sh.z];
+  };
+  return T;
+}
+// 오물오물 박자: 3.4초마다 2.6초 씹고 잠깐 쉼 (소리도 같은 박자 — main.js)
+export function chewGate(t) { const m = ((t % 3.4) + 3.4) % 3.4; return Math.max(0, Math.min(1, Math.min(m, 2.6 - m) * 4)); }
+export const CHEW_RATE = 11;
+function restWrite(u, rs) { rs.ch.forEach(([o, k], i) => { o[k] = rs.x[i]; }); }
+function restStep(rs, tgt, dt) {
+  const n = Math.max(1, Math.ceil(dt / 0.02)), h = dt / n;
+  for (let s = 0; s < n; s++) for (let i = 0; i < rs.ch.length; i++) {
+    const k = rs.ch[i][2], c = 2 * Math.sqrt(k);
+    rs.v[i] += ((tgt[i] - rs.x[i]) * k - rs.v[i] * c) * h;
+    rs.x[i] += rs.v[i] * h;
+  }
+}
+// 게임 시계(t)로 움직이되, 시계가 바뀌거나 멈추면 실제 시간으로
+function restDt(u, t) {
+  const now = performance.now() / 1000;
+  let d = t - (u.rsT === undefined ? t : u.rsT);
+  if (!(d > 0 && d < 0.25)) d = u.rsNow ? Math.min(0.1, Math.max(0, now - u.rsNow)) : 0;
+  u.rsT = t; u.rsNow = now; return Math.min(0.1, d);
+}
+
 // 15. 결과 표정: 'cheer' = 두 팔 번쩍 들고 폴짝폴짝 · 'cry' = 고개 숙이고 눈물 뚝뚝
-const REST = new Set(['sit', 'sitEat', 'lie', 'lieEat', 'burp', 'lieBurp']);
 export function applyEmote(rider, emote, t) {
   const u = rider.userData;
-  // 🥟 쉼터 자세: 보드를 내려놓고 앉거나 눕는다
+  // 🥟 쉼터 자세: 보드를 내려놓고 걷고·앉고·눕고·먹는다
   const rest = REST.has(emote);
   if (u.board) { u.board.visible = !rest; u.beam.visible = !rest; u.under.visible = !rest; }
   if (!u.legBase) u.legBase = [u.legL.position.clone(), u.legR.position.clone(), u.shoes[0].position.clone(), u.shoes[1].position.clone()];
-  u.tilt.position.y = 0;
+  u.tilt.position.y = 0; u.torso.rotation.y = 0; u.head.rotation.y = 0;
+  u.head.scale.set(1, 1, 1);
   if (!rest) { u.legL.position.copy(u.legBase[0]); u.legR.position.copy(u.legBase[1]); u.shoes[0].position.copy(u.legBase[2]); u.shoes[1].position.copy(u.legBase[3]); }
+  const dt = restDt(u, t);
   if (rest) {
     if (u.tears) for (const d of u.tears) d.visible = false;
-    const lying = emote === 'lie' || emote === 'lieEat' || emote === 'lieBurp';
-    const breath = Math.sin(t * 2.2) * 0.02;
-    u.tilt.rotation.z = 0;
-    // 다리를 앞으로 쭉 (앉기) / 그대로 (눕기)
-    for (const [leg, base, sh, shBase] of [[u.legL, u.legBase[0], u.shoes[0], u.legBase[2]], [u.legR, u.legBase[1], u.shoes[1], u.legBase[3]]]) {
-      if (lying) { leg.position.copy(base); leg.rotation.x = 0.05; sh.position.copy(shBase); }
-      else { leg.position.set(base.x, 0.6, -0.22); leg.rotation.x = -Math.PI / 2 + 0.15; sh.position.set(shBase.x, 0.58, -0.48); }
+    u.tilt.rotation.z = 0; u.body.position.x = 0;
+    // 처음 쉼터에 들어오면 지금(보드 위) 자세에서 출발
+    if (!u.rs || u.rs.exit !== undefined) {
+      const ch = restChannels(u);
+      u.rs = { ch, x: u.rs && u.rs.exit !== undefined ? u.rs.x : ch.map(([o, k]) => o[k]), v: ch.map(() => 0) };
     }
-    if (lying) {
-      u.tilt.rotation.x = Math.PI / 2 - 0.12; u.tilt.position.y = 0.32;
-      u.body.position.y = breath; u.torso.rotation.x = 0;
-      u.armL.rotation.set(Math.PI - 0.3, 0, -0.9);              // 팔베개
-      u.head.rotation.x = emote === 'lieBurp' ? -0.4 : -0.15; u.head.rotation.z = Math.sin(t * 0.8) * 0.1;
-    } else {
-      u.body.position.y = -0.42 + breath; u.torso.rotation.x = emote === 'burp' ? 0.35 : 0.08;
-      u.armL.rotation.set(0.25, 0, -0.35);
-      u.head.rotation.x = emote === 'burp' ? -0.45 : 0.05; u.head.rotation.z = Math.sin(t * 1.1) * 0.08;
+    const T = restTargets(u, emote, u.eat);
+    const L = T.leg(0), R = T.leg(1);
+    const tgt = [T.tiltX, T.tiltY, T.bodyY, T.torsoX, T.torsoY, ...T.aL, ...T.aR, T.headX, T.headY,
+      L[0], L[1], L[2], R[0], R[1], R[2], L[3], L[4], R[3], R[4]];
+    restStep(u.rs, tgt, dt); restWrite(u, u.rs);
+    // 살아 있는 느낌: 숨쉬기 · 고개 까딱 · 걷기 · 오물오물
+    const lying = T.tiltX > 1;
+    u.body.position.y += Math.sin(t * 2.2) * 0.02;
+    u.head.rotation.z = Math.sin(t * (lying ? 0.8 : 1.1)) * 0.08;
+    if (emote === 'walk') {
+      const w = Math.sin(t * 9);
+      u.legL.rotation.x += w * 0.45; u.legR.rotation.x -= w * 0.45;
+      u.shoes[0].position.z -= w * 0.16; u.shoes[1].position.z += w * 0.16;
+      u.shoes[0].position.y += Math.max(0, w) * 0.07; u.shoes[1].position.y += Math.max(0, -w) * 0.07;
+      u.armL.rotation.x -= w * 0.5; u.armR.rotation.x += w * 0.5;
+      u.body.position.y += Math.abs(Math.cos(t * 9)) * 0.05;
     }
-    if (emote === 'sitEat' || emote === 'lieEat') {
-      const chew = Math.max(0, Math.sin(t * 7));
-      u.armR.rotation.set(2.15 + chew * 0.25, 0, -0.55);       // 오른손으로 냠냠
-      u.head.rotation.x += chew * 0.06;
-    } else if (emote === 'burp' || emote === 'lieBurp') {
-      u.armR.rotation.set(0.3, 0, 0.9); u.armL.rotation.set(0.3, 0, -0.9); // 배 쓰다듬기
-    } else u.armR.rotation.set(0.25, 0, 0.35);
+    const e = u.eat;
+    if (e && e.pulse > 0) {                                   // 앙! 한 입 (고개 쏙 + 볼 빵빵)
+      const p = e.pulse;
+      u.head.rotation.x -= p * 0.14;
+      u.head.scale.set(1 + p * 0.06, 1 - p * 0.07, 1 + p * 0.03);
+    }
+    if (e && e.stage === 'chew') {
+      const c = Math.max(0, Math.sin(t * CHEW_RATE)) * (e.idle ? chewGate(t) : 1);
+      u.head.scale.set(1 + c * 0.035, 1 - c * 0.04, 1); u.head.rotation.x += c * 0.04;
+    }
     return;
+  }
+  // 쉼터에서 일어날 때: 보드 위 자세로 부드럽게 일어선다
+  if (u.rs) {
+    if (u.rs.exit === undefined) { u.rs.exit = 0; u.rs.v = u.rs.v.map(() => 0); }
+    u.rs.exit += dt;
+    const tgt = u.rs.ch.map(([o, k]) => o[k]);
+    restStep(u.rs, tgt, dt); restWrite(u, u.rs);
+    if (u.rs.exit > 0.8) u.rs = null;
   }
   if (!u.tears && emote === 'cry') {
     const tm = new THREE.MeshStandardMaterial({ color: 0x7fd4ff, emissive: 0x2a8ad0, emissiveIntensity: 0.8, transparent: true, opacity: 0.9 });

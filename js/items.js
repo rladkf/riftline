@@ -1,6 +1,6 @@
 // 21. 아이템 — ❓무지개 아이템 상자, 바나나 껍질, 갈매기 택시
 import * as THREE from 'three';
-import { ITEM_SPOTS } from './extras.js?v=9';
+import { ITEM_SPOTS } from './extras.js?v=11';
 
 export const MAX_ITEMS = 5; // 아이템은 5개까지 모아 둘 수 있다
 

@@ -1,9 +1,9 @@
 // 플레이어: 제트보드 물리 + 진자 와이어 스윙 + 드리프트·니트로 + 아이템 효과 + 밀치기
 import * as THREE from 'three';
-import { STEP_UP } from './physics.js?v=9';
-import { WATER_Y, BOOSTS, DECK_Y, CATAPULT_TARGET } from './course.js?v=9';
-import { buildRider, poseRider, statsOf, getChar } from './characters.js?v=9';
-import { onSpeedChange } from './speed.js?v=9';
+import { STEP_UP } from './physics.js?v=11';
+import { WATER_Y, BOOSTS, DECK_Y, CATAPULT_TARGET } from './course.js?v=11';
+import { buildRider, poseRider, statsOf, getChar } from './characters.js?v=11';
+import { onSpeedChange } from './speed.js?v=11';
 
 export { buildRider, poseRider };
 

@@ -121,6 +121,12 @@ export class Sfx {
   // ---------- 🥟 셩지엔빠오 ----------
   baoGet() { const B = this.itemBus || this.master; [784, 988, 1175, 1568, 1976].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.28, i * 0.07, null, B)); this.tone(392, 0.4, 'sine', 0.25, 0, 784, B); }
   chomp() { const B = this.itemBus || this.master; for (let i = 0; i < 3; i++) { this.noiseHit(0.07, 1200 + i * 300, 0.35, 'bandpass', i * 0.13, 2, 500, B); this.tone(220 - i * 20, 0.07, 'square', 0.12, i * 0.13, 140, B); } this.tone(660, 0.18, 'triangle', 0.18, 0.42, 990, B); }
+  // 한 입 앙! (i: 몇 번째 입)
+  bite(i = 0) { const B = this.itemBus || this.master; this.noiseHit(0.08, 1400 + i * 250, 0.4, 'bandpass', 0, 2, 600, B); this.tone(240 - i * 25, 0.08, 'square', 0.13, 0, 150, B); if (i === 2) this.tone(660, 0.2, 'triangle', 0.2, 0.12, 990, B); }
+  // 오물오물 (작고 말랑한 씹는 소리)
+  chew() { if (!this.ready) return; this.noiseHit(0.06, 700 + Math.random() * 300, 0.16, 'bandpass', 0, 3, 450, this.master); this.tone(170 + Math.random() * 30, 0.05, 'sine', 0.07, 0, 130, this.master); }
+  // 만두가 폴짝 (접시 → 손)
+  bunPop() { const B = this.itemBus || this.master; this.tone(520, 0.12, 'sine', 0.22, 0, 1040, B); }
   sitDown() { const B = this.itemBus || this.master; this.tone(300, 0.25, 'sine', 0.3, 0, 150, B); this.noiseHit(0.15, 400, 0.25, 'lowpass', 0, 1, null, B); }
   // 꺼억~ (많이 먹을수록 길고 크게)
   burp(size = 1) {
