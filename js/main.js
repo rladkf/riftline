@@ -96,16 +96,13 @@ function syncTitleMusic() {
     const want = wantTitleMusic();
     if (want && !sfx.title) sfx.startTitle();
     else if (!want && sfx.title) sfx.stopTitle();
-    $('musicChip').classList.toggle('show', want && !!window.__splashGone && !sfx.unlocked() && !sfx.muted);
+    $('musicChip').classList.toggle('show', want && !sfx.unlocked() && !sfx.muted);
   } catch (e) { console.warn('배경음악', e); }
 }
 // 브라우저는 사람이 화면을 한 번 눌러야 소리를 내 준다 → 첫 클릭·터치·키에 맞춰 음악을 깨운다
 for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, () => { sfx.init(); setTimeout(syncTitleMusic, 60); }, { capture: true, passive: true });
 setInterval(syncTitleMusic, 250);
 syncTitleMusic();
-// ▶ 시작 화면을 누르는 순간 음악을 깨운다 (게임 코드가 늦게 준비돼도 그 한 번의 누름으로 소리가 허락돼요)
-window.__onSplashGo = () => { sfx.init(); syncTitleMusic(); };
-if (window.__splashGone) window.__onSplashGo();
 
 // ---------- UI 헬퍼 ----------
 const screens = ['loading', 'login', 'menu', 'pause', 'result', 'error'];

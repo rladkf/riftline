@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "RIFTLINE 리프트라인 — 등대 수호대",
+  "short_name": "리프트라인",
+  "description": "인천 바닷가 마을 노을항의 꺼진 등대를 되살리는 3D 액션 레이싱 게임",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1d2350",
+  "theme_color": "#1d2350",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
