@@ -26,18 +26,20 @@ window.addEventListener('storage', (e) => { if (e.key === LKEY) notify(); });   
 
 export const keyOf = (s) => safeKey(s);
 
+// 읽기: 공개 정보(시작 제한·임시보호 등)는 학생 로그인으로, 관리자만 볼 수 있는 정보는 { admin: true }로 관리자 로그인으로 읽는다
+// 쓰기: 온라인 서버에서는 언제나 관리자 로그인으로 — 서버 규칙이 승인된 관리자인지 직접 확인한다
 export const AStore = {
   get cloud() { return Net.enabled; },
-  async get(p) { return Net.enabled ? Net.dbGet('admin/' + p) : lget(p); },
-  async set(p, v) { if (Net.enabled) await Net.dbSet('admin/' + p, v); else lset(p, v); },
-  async remove(p) { if (Net.enabled) await Net.dbRemove('admin/' + p); else lset(p, null); },
+  async get(p, o = {}) { if (!Net.enabled) return lget(p); return o.admin ? Net.aGet('admin/' + p) : Net.dbGet('admin/' + p); },
+  async set(p, v) { if (Net.enabled) await Net.aSet('admin/' + p, v); else lset(p, v); },
+  async remove(p) { if (Net.enabled) await Net.aRemove('admin/' + p); else lset(p, null); },
   async push(p, v) {
-    if (Net.enabled) return Net.dbPush('admin/' + p, v);
+    if (Net.enabled) return Net.aPush('admin/' + p, v);
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     lset(p + '/' + id, v); return id;
   },
-  watch(p, cb) {
-    if (Net.enabled) return Net.dbWatch('admin/' + p, cb, () => {});
+  watch(p, cb, o = {}) {
+    if (Net.enabled) return o.admin ? Net.aWatch('admin/' + p, cb, () => {}) : Net.dbWatch('admin/' + p, cb, () => {});
     const s = { path: p, cb }; subs.add(s); cb(lget(p));
     return () => subs.delete(s);
   },

@@ -96,13 +96,16 @@ function syncTitleMusic() {
     const want = wantTitleMusic();
     if (want && !sfx.title) sfx.startTitle();
     else if (!want && sfx.title) sfx.stopTitle();
-    $('musicChip').classList.toggle('show', want && !sfx.unlocked() && !sfx.muted);
+    $('musicChip').classList.toggle('show', want && !!window.__splashGone && !sfx.unlocked() && !sfx.muted);
   } catch (e) { console.warn('배경음악', e); }
 }
 // 브라우저는 사람이 화면을 한 번 눌러야 소리를 내 준다 → 첫 클릭·터치·키에 맞춰 음악을 깨운다
 for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, () => { sfx.init(); setTimeout(syncTitleMusic, 60); }, { capture: true, passive: true });
 setInterval(syncTitleMusic, 250);
 syncTitleMusic();
+// ▶ 시작 화면을 누르는 순간 음악을 깨운다 (게임 코드가 늦게 준비돼도 그 한 번의 누름으로 소리가 허락돼요)
+window.__onSplashGo = () => { sfx.init(); syncTitleMusic(); };
+if (window.__splashGone) window.__onSplashGo();
 
 // ---------- UI 헬퍼 ----------
 const screens = ['loading', 'login', 'menu', 'pause', 'result', 'error'];
@@ -185,13 +188,18 @@ async function boot() {
     setLoading(1, '출발 준비 완료!');
     renderer.compile(scene, camera);
     await wait(100);
-    let cur = Save.current(), bootMsg = '';
+    let cur = Save.current(), bootMsg = '', bootTitle = '계정 안내', bootIcon = '🛡';
+    // 🔒 서버 잠금: 이 브라우저의 로그인이 이 닉네임의 주인인지 확인 (보안 강화 뒤 첫 접속이면 한 번 다시 로그인)
+    if (cur && !(await Promise.race([Save.session(cur), wait(7000).then(() => true)]))) {
+      Save.logout(); cur = null; bootTitle = '보안이 강화되었어요'; bootIcon = '🔒';
+      bootMsg = '이제 내 계정은 나만 고칠 수 있도록 서버가 지켜 줘요.<br><b>한 번만 다시 로그인</b>해 주세요. 기록은 그대로 남아 있어요!';
+    }
     if (cur) {   // 🔐 관리자가 그사이 임시보호·삭제했는지 확인
       const acc = await Promise.race([Save.access(cur), wait(4000).then(() => null)]);
       if (acc && (acc.purged || acc.suspended)) { Save.logout(); cur = null; bootMsg = acc.suspended ? SUSPEND_MSG : '관리자가 이 계정을 삭제했어요. 새 닉네임으로 다시 시작해 주세요.'; }
     }
     if (cur) enterMenu(cur); else enterLogin();
-    if (bootMsg) notice('계정 안내', bootMsg, { icon: '🛡' });
+    if (bootMsg) notice(bootTitle, bootMsg, { icon: bootIcon });
     wellness.restore();   // 새로고침해도 쉬는 시간은 이어진다
     last = performance.now();
     requestAnimationFrame(loop);
@@ -275,9 +283,11 @@ $('loginForm').addEventListener('submit', async (e) => {
     const r = await Save.login(nick, pass);
     if (!r.ok) { msg.textContent = r.msg; return; }
     msg.classList.add('ok');
-    msg.textContent = r.created ? `새 수호대원 등록 완료! 환영해요, ${r.nick}` + (r.reborn ? ' (예전 계정은 관리자가 정리했어요)' : '') : `다시 만나서 반가워요, ${r.nick}!` + (r.cloud ? ' (온라인 기록을 불러왔어요)' : '');
+    msg.textContent = r.offline ? `${r.nick}, 이 기기에 저장된 기록으로 들어가요. ${r.note || ''} (온라인 저장·랭킹·온라인 대전은 다음에 다시 로그인하면 이어져요)` :
+      r.migrated ? `🔒 ${r.nick}의 계정을 새 보안 방식으로 옮겼어요! 이제 나만 고칠 수 있어요.` :
+      r.created ? `새 수호대원 등록 완료! 환영해요, ${r.nick}` + (r.reborn ? ' (예전 계정은 관리자가 정리했어요)' : '') : `다시 만나서 반가워요, ${r.nick}!` + (r.cloud ? ' (온라인 기록을 불러왔어요)' : '');
     $('pass').value = '';
-    setTimeout(() => { enterMenu(r.nick); if (r.created) openChar(); }, 600);
+    setTimeout(() => { enterMenu(r.nick); if (r.created) openChar(); }, r.offline || r.migrated ? 1600 : 600);
   } catch (err) { msg.textContent = '로그인 중 오류: ' + err.message; }
   finally { $('loginBtn').disabled = false; }
 });
@@ -407,7 +417,7 @@ function refreshMenuInfo() {
   }
   const un = Save.unlockedStage(game.nick, STAGE_COUNT);
   const st = Save.stages(game.nick);
-  const total = Object.values(st).reduce((a, s) => a + (s.stars || 0), 0);
+  const total = Object.values(st).reduce((a, s) => a + ((s && s.stars) || 0), 0);
   $('stageProg').textContent = `다음 도전: STAGE ${un} · ★ ${total}/${STAGE_COUNT * 3}`;
   const B = Save.baos(game.nick);
   $('menuBao').innerHTML = `<img src="${BAO_ICON}" alt=""> 셩지엔빠오 <b>${B.have}</b>개 · ${baoTitle(B.eaten)}`;
@@ -426,8 +436,8 @@ function starText(n) { return '★'.repeat(n) + '☆'.repeat(3 - n); }
 function openStages() { closePanels(); renderStageGrid(); selectStage(game.stageSel); $('stagePanel').classList.add('show'); }
 function renderStageGrid() {
   const st = Save.stages(game.nick); const un = Save.unlockedStage(game.nick, STAGE_COUNT);
-  const total = Object.values(st).reduce((a, s) => a + (s.stars || 0), 0);
-  $('stageTotal').textContent = `★ ${total} / ${STAGE_COUNT * 3} · 깬 단계 ${Object.values(st).filter((s) => s.stars > 0).length} / ${STAGE_COUNT}`;
+  const total = Object.values(st).reduce((a, s) => a + ((s && s.stars) || 0), 0);
+  $('stageTotal').textContent = `★ ${total} / ${STAGE_COUNT * 3} · 깬 단계 ${Object.values(st).filter((s) => s && s.stars > 0).length} / ${STAGE_COUNT}`;
   let html = '';
   for (let c = 0; c < CHAPTERS.length; c++) {
     html += `<div class="chap"><h4>${CHAPTERS[c].icon} ${c * 10 + 1}~${c * 10 + 10} · ${CHAPTERS[c].name}</h4><div class="row10">`;
@@ -1120,7 +1130,7 @@ function endEndless() {
   chinatown.closeQuiz(true); player.hold = false; show('pause', false); game.paused = false;
   const score = endlessScore();
   const res = Save.addEndless(game.nick, { score, laps: game.laps, time: game.raceTime, shards: game.endlessShards, char: game.charId, map: MAPS[game.endlessCh].id });
-  submitBoard('endless', game.nick, score, { laps: game.laps, char: game.charId }, true);
+  submitBoard('endless', game.nick, score, { laps: game.laps, char: game.charId, time: Math.round(game.raceTime) }, true);
   sfx.finish(); centerMsg(`🗼 오늘의 파도를 다 건넜어요!<small>등대가 ${score.toLocaleString()}점의 불빛을 기억할게요 ✨</small>`, 2.4);
   const id = game.raceId;
   setTimeout(() => { if (game.raceId === id) showResult({ endless: true, ok: true, score, res }); }, 1200);

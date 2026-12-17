@@ -4,20 +4,31 @@ import { FIREBASE_CONFIG } from './firebase-config.js?v=12';
 
 const VER = '10.12.2';
 let D = null; let db = null;
+// 🔒 로그인(Firebase Authentication): 학생 계정용 앱과, 관리자(구글 로그인)용 앱을 따로 둔다
+// (같은 컴퓨터에서 선생님이 관리자 모드에 들어가도 학생 로그인이 풀리지 않게)
+let A = null, AP = null, cfg = null, auth = null, adminApp = null, aauth = null, adb = null, aReady = null;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const randPid = () => Math.random().toString(36).slice(2, 10);
 export const safeKey = (s) => String(s).replace(/[.#$\[\]\/]/g, '_');
 
 export const Net = {
   enabled: false, error: '', offset: 0,
-  pid: Math.random().toString(36).slice(2, 10),
+  pid: randPid(),
   room: null, handlers: {},
 
   async init() {
     const c = FIREBASE_CONFIG || {};
     if (!c.databaseURL) { this.error = '서버 설정 없음'; return false; }
     try {
-      const A = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-app.js`);
+      AP = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-app.js`);
       D = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-database.js`);
-      db = D.getDatabase(A.initializeApp(c));
+      A = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-auth.js`);
+      cfg = c;
+      const app = AP.initializeApp(c);
+      db = D.getDatabase(app); auth = A.getAuth(app);
+      this._authReady = new Promise((res) => {
+        A.onAuthStateChanged(auth, (u) => { this.pid = u ? u.uid : randPid(); res(); });
+      });
       D.onValue(D.ref(db, '.info/serverTimeOffset'), (s) => { this.offset = s.val() || 0; });
       await Promise.race([
         D.get(D.ref(db, 'ping')),
@@ -30,7 +41,47 @@ export const Net = {
     }
   },
   now() { return Date.now() + this.offset; },
-  ref(p) { return D.ref(db, p); },
+  ref(p) { return p ? D.ref(db, p) : D.ref(db); },
+
+  // ---------- 🔒 학생 로그인 (닉네임마다 Firebase 로그인 계정 하나) ----------
+  async authReady() { if (this.enabled && this._authReady) await Promise.race([this._authReady, wait(6000)]); },
+  uid() { return auth && auth.currentUser ? auth.currentUser.uid : null; },
+  async signIn(email, pw) { const r = await A.signInWithEmailAndPassword(auth, email, pw); this.pid = r.user.uid; return r.user.uid; },
+  async signUp(email, pw) { const r = await A.createUserWithEmailAndPassword(auth, email, pw); this.pid = r.user.uid; return r.user.uid; },
+  async signOut() { try { if (auth && auth.currentUser) await A.signOut(auth); } catch (e) { /* 무시 */ } this.pid = randPid(); },
+  async deleteMe() { try { if (auth && auth.currentUser) await auth.currentUser.delete(); } catch (e) { /* 무시 */ } this.pid = randPid(); },
+  async dbMulti(updates) { if (!this.enabled) return; await D.update(this.ref(''), JSON.parse(JSON.stringify(updates))); },
+
+  // ---------- 🔐 관리자 (구글 계정 로그인 · 창을 닫으면 로그아웃) ----------
+  async adminApp() {
+    if (!this.enabled) return false;
+    if (!adminApp) {
+      adminApp = AP.initializeApp(cfg, 'riftline-admin');
+      aauth = A.getAuth(adminApp); adb = D.getDatabase(adminApp);
+      try { await A.setPersistence(aauth, A.browserSessionPersistence); } catch (e) { /* 무시 */ }
+      aReady = new Promise((res) => A.onAuthStateChanged(aauth, () => res()));
+    }
+    await Promise.race([aReady, wait(5000)]);
+    return true;
+  },
+  adminUser() { const u = aauth && aauth.currentUser; return u ? { uid: u.uid, email: u.email || '', name: u.displayName || '' } : null; },
+  async adminGoogle() {
+    await this.adminApp();
+    const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
+    await A.signInWithPopup(aauth, p);
+    return this.adminUser();
+  },
+  async adminSignOut() { try { if (aauth && aauth.currentUser) await A.signOut(aauth); } catch (e) { /* 무시 */ } },
+  aRef(p) { return D.ref(adb, p); },
+  async aGet(p) { const s = await D.get(this.aRef(p)); return s.exists() ? s.val() : null; },
+  async aSet(p, v) { await D.set(this.aRef(p), v == null ? null : JSON.parse(JSON.stringify(v))); },
+  async aRemove(p) { await D.remove(this.aRef(p)); },
+  async aPush(p, v) { const r = await D.push(this.aRef(p), JSON.parse(JSON.stringify(v))); return r.key; },
+  async aMulti(updates) { await D.update(D.ref(adb), JSON.parse(JSON.stringify(updates))); },
+  aWatch(p, cb, onErr) {
+    try { return D.onValue(this.aRef(p), (snap) => cb(snap.val()), (err) => { console.warn('관리자 구독 실패', p, err); if (onErr) onErr(err); }); }
+    catch (e) { if (onErr) onErr(e); return () => {}; }
+  },
   emit(name, v) { const h = this.handlers[name]; if (h) { try { h(v); } catch (e) { console.error(e); } } },
 
   // ---------- 범용 읽기·쓰기 (관리자 모드에서 사용) ----------
@@ -53,7 +104,8 @@ export const Net = {
   },
   async setUser(nick, data) {
     if (!this.enabled) return;
-    try { await D.set(this.ref('users/' + safeKey(nick)), JSON.parse(JSON.stringify(data))); } catch (e) { console.warn('계정 동기화 실패', e); }
+    const d = JSON.parse(JSON.stringify(data)); delete d.salt; delete d.hash;   // 비밀번호 지문은 서버에 올리지 않는다
+    try { await D.set(this.ref('users/' + safeKey(nick)), d); } catch (e) { console.warn('계정 동기화 실패', e); }
   },
 
   // ---------- 랭킹 (닉네임마다 최고 기록 1개) ----------
@@ -82,21 +134,25 @@ export const Net = {
   MAX_PLAYERS: 8,
 
   // opts = { map, course, name }
+  needLogin() { if (!this.uid()) throw new Error('온라인 대전은 온라인 로그인이 필요해요. 로그아웃한 뒤 다시 로그인해 주세요.'); },
   async createRoom(me, opts) {
     if (!this.enabled) throw new Error('온라인 서버가 꺼져 있어요');
+    this.needLogin();
     let code = null;
     for (let i = 0; i < 25; i++) {
       const c = String(1000 + Math.floor(Math.random() * 9000));
       const s = await D.get(this.ref(`rooms/${c}/meta`));
-      if (!s.exists() || this.now() - (s.val().created || 0) > 3 * 3600e3) { code = c; break; }
+      if (!s.exists()) { code = c; break; }
+      if (this.now() - (s.val().created || 0) > 3 * 3600e3) { try { await D.remove(this.ref(`rooms/${c}`)); code = c; break; } catch (e) { /* 다른 번호로 */ } }
     }
     if (!code) throw new Error('방 번호를 만들지 못했어요. 다시 눌러 주세요');
     const meta = { map: opts.map, course: opts.course || 'random', name: opts.name, state: 'lobby', startAt: 0, round: 0, created: D.serverTimestamp(), max: this.MAX_PLAYERS };
-    await D.set(this.ref(`rooms/${code}`), { meta });
+    await D.set(this.ref(`rooms/${code}/meta`), meta);
     return this.joinRoom(code, me, true);
   },
   async joinRoom(code, me, creating = false) {
     if (!this.enabled) throw new Error('온라인 서버가 꺼져 있어요');
+    this.needLogin();
     code = String(code || '').replace(/\D/g, '');
     if (code.length !== 4) throw new Error('방 번호는 숫자 4자리예요');
     const s = await D.get(this.ref(`rooms/${code}/meta`));
@@ -113,7 +169,8 @@ export const Net = {
     this.leaveRoom();
     const base = `rooms/${code}`;
     const pref = this.ref(`${base}/players/${this.pid}`);
-    await D.set(pref, { nick: me.nick, char: me.char, joined: D.serverTimestamp() });
+    try { await D.set(pref, { nick: me.nick, char: me.char, joined: D.serverTimestamp() }); }
+    catch (e) { throw new Error(/permission/i.test(e.message || '') ? '지금은 이 계정으로 온라인 대전에 들어갈 수 없어요. (임시보호 중이거나 다시 로그인이 필요해요)' : e.message); }
     D.onDisconnect(pref).remove();
     D.onDisconnect(this.ref(`${base}/live/${this.pid}`)).remove();
     const room = this.room = { code, base, meta, players: {}, results: {}, chat: [], unsubs: [], joinedAt: this.now(), hostSet: false };
@@ -174,7 +231,8 @@ export const Net = {
   async startRound(map, raceCourse) {
     const r = this.room; if (!r) return;
     await D.remove(this.ref(r.base + '/results'));
-    await D.update(this.ref(r.base + '/meta'), { state: 'countdown', startAt: this.now() + 5000, map, raceCourse, round: (r.meta.round || 0) + 1 });
+    try { await D.update(this.ref(r.base + '/meta'), { state: 'countdown', startAt: this.now() + 5000, map, raceCourse, round: (r.meta.round || 0) + 1 }); }
+    catch (e) { throw new Error(/permission/i.test(e.message || '') ? '⛔ 지금은 관리자 선생님이 게임 시작을 멈춰 두었어요.' : e.message); }
   },
   async toLobby() { if (this.room && this.isHost()) await D.update(this.ref(this.room.base + '/meta'), { state: 'lobby' }).catch(() => {}); },
   sendLive(o) { if (this.room) D.set(this.ref(`${this.room.base}/live/${this.pid}`), o).catch(() => {}); },

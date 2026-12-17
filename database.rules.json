@@ -1,0 +1,117 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "ping": {
+      ".read": true
+    },
+    "nicks": {
+      ".read": true,
+      "$nick": {
+        ".write": "(((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved')) && !newData.exists()) || (auth != null && !data.exists() && newData.child('uid').val() == auth.uid && newData.child('email').isString() && $nick.matches(/^[가-힣a-zA-Z]{1,10}$/) && (!root.child('users/' + $nick).exists() || (root.child('users/' + $nick + '/hash').exists() && newData.parent().parent().child('proof/' + $nick).val() == root.child('users/' + $nick + '/hash').val())))"
+      }
+    },
+    "proof": {
+      "$nick": {
+        ".write": "auth != null"
+      }
+    },
+    "users": {
+      ".read": "((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved'))",
+      "$nick": {
+        ".read": "((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved')) || (auth != null && root.child('nicks/' + $nick + '/uid').val() == auth.uid)",
+        ".write": "((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved')) || ((auth != null && root.child('nicks/' + $nick + '/uid').val() == auth.uid) && !root.child('admin/suspend/' + $nick).exists())",
+        "salt": {
+          ".read": true
+        }
+      }
+    },
+    "boards": {
+      ".read": true,
+      "$b": {
+        ".indexOn": [
+          "v"
+        ],
+        "$nick": {
+          ".write": "(((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved')) && !newData.exists()) || ((auth != null && root.child('nicks/' + $nick + '/uid').val() == auth.uid) && !root.child('admin/suspend/' + $nick).exists() && !(root.child('admin/lock/on').val() == true && (!root.child('admin/lock/until').exists() || root.child('admin/lock/until').val() == 0 || root.child('admin/lock/until').val() > now)) && newData.child('nick').val() == $nick && newData.child('v').isNumber() && (($b == 'endless' && newData.child('v').val() >= 0 && newData.child('time').isNumber() && newData.child('v').val() <= newData.child('time').val() * 150 + 3000) || ($b != 'endless' && newData.child('v').val() >= 15)))"
+        }
+      }
+    },
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && !newData.exists() && (!data.child('players').exists() || data.child('meta/created').val() < now - 10800000)",
+        "meta": {
+          ".write": "auth != null && (!data.exists() || root.child('rooms/' + $code + '/players/' + auth.uid).exists()) && (newData.child('state').val() != 'countdown' || data.child('state').val() == 'countdown' || !(root.child('admin/lock/on').val() == true && (!root.child('admin/lock/until').exists() || root.child('admin/lock/until').val() == 0 || root.child('admin/lock/until').val() > now)))"
+        },
+        "players": {
+          "$pid": {
+            ".write": "auth != null && auth.uid == $pid && (!newData.exists() || ((auth != null && root.child('nicks/' + newData.child('nick').val() + '/uid').val() == auth.uid) && !root.child('admin/suspend/' + newData.child('nick').val()).exists()))"
+          }
+        },
+        "live": {
+          "$pid": {
+            ".write": "auth != null && auth.uid == $pid"
+          }
+        },
+        "results": {
+          ".write": "auth != null && !newData.exists()",
+          "$pid": {
+            ".write": "auth != null && auth.uid == $pid"
+          }
+        },
+        "events": {
+          "$e": {
+            ".write": "auth != null && !data.exists() && newData.child('by').val() == auth.uid"
+          }
+        },
+        "chat": {
+          "$m": {
+            ".write": "auth != null && !data.exists() && newData.child('by').val() == auth.uid && newData.child('text').isString() && newData.child('text').val().length <= 60"
+          }
+        }
+      }
+    },
+    "lobby": {
+      ".read": true,
+      "$code": {
+        ".write": "auth != null"
+      }
+    },
+    "admin": {
+      ".read": "(auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true)",
+      "lock": {
+        ".read": true,
+        ".write": "((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved'))"
+      },
+      "suspend": {
+        ".read": true,
+        ".write": "((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved'))"
+      },
+      "deleted": {
+        ".read": true,
+        ".write": "((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved'))"
+      },
+      "recwipe": {
+        ".read": true,
+        ".write": "((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved'))"
+      },
+      "log": {
+        ".write": "(auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true)",
+        "$id": {
+          ".write": "((auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true) || (auth != null && root.child('admin/admins/' + auth.uid + '/status').val() == 'approved')) && !data.exists()"
+        }
+      },
+      "ownerSeen": {
+        ".write": "(auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true)"
+      },
+      "admins": {
+        ".write": "(auth != null && auth.token.email == '아름쌤구글메일@gmail.com' && auth.token.email_verified == true)",
+        "$uid": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid && newData.child('status').val() == 'pending' && newData.child('email').val() == auth.token.email && (!data.exists() || data.child('status').val() == 'rejected' || data.child('status').val() == 'revoked')"
+        }
+      }
+    }
+  }
+}

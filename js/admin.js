@@ -1,6 +1,9 @@
 // 🔐 관리자 모드
 //  1단계: 관리자 모드 비밀번호
 //  2단계: 기획·제작자 아름쌤의 승인을 받은 관리자만 로그인 (소속·성함으로 권한 요청)
+//   - 온라인 서버가 있으면: 구글 계정으로 로그인하고, 서버 보안 규칙이 '아름쌤 / 승인된 관리자'인지 직접 확인한다
+//     (코드를 고쳐도 서버가 거부하므로 학생은 관리 기능을 쓸 수 없다)
+//   - 이 기기 모드: 소속·성함·비밀번호로 로그인 (그 컴퓨터 안에서만)
 //  관리 기능: 계정 삭제 · 임시보호(해제) · 기록 삭제 · 게임 시작 제한(직접 해제 / 1~24시간 뒤 자동 해제)
 //  아름쌤(제작자): 관리자 요청 승인·거절·권한 회수, 관리자 목록 · 관리 기록 보기
 import { Net } from './net.js?v=12';
@@ -103,9 +106,16 @@ export function setupAdmin(opts) {
   }
 
   // ---------- 열기 / 닫기 ----------
-  function open() {
+  async function open() {
     S.open = true; root.classList.add('show');
     const g = ss.get(GATE_KEY);
+    if (Net.enabled) {
+      body.innerHTML = '<p class="adm-tip" style="text-align:center">불러오는 중…</p>';
+      await Net.adminApp();
+      const u = Net.adminUser();
+      if (S.sess && (!u || u.uid !== S.sess.id)) { S.sess = null; ss.set(SESS_KEY, null); }
+    }
+    if (!S.open) return;
     if (S.sess) S.view = 'dash';
     else S.view = g && g > Date.now() ? 'auth' : 'gate';
     render();
@@ -125,18 +135,20 @@ export function setupAdmin(opts) {
     if (e.code === 'Escape' && !e.repeat) { e.preventDefault(); if (S.asking) S.asking(false); else close(); }
   }, true);
 
-  function logout(text) {
-    if (S.sess) log('로그아웃');
+  async function logout(text) {
+    if (S.sess) await log('로그아웃');
     S.sess = null; ss.set(SESS_KEY, null);
+    if (Net.enabled) await Net.adminSignOut();
     if (S.unAdmins) { S.unAdmins(); S.unAdmins = null; }
     S.view = 'auth'; render(); if (text) msg(text, 'err');
   }
   async function ensure() {
     const s = S.sess; if (!s) { logout('다시 로그인해 주세요.'); return false; }
     if (Date.now() - s.at > SESS_MAX) { logout('로그인한 지 3시간이 지나 다시 로그인해 주세요.'); return false; }
+    if (Net.enabled) { const u = Net.adminUser(); if (!u || u.uid !== s.id) { logout('관리자 로그인이 풀렸어요. 다시 로그인해 주세요.'); return false; } }
     if (s.role === 'owner') return true;
     try {
-      const a = await AStore.get('admins/' + s.id);
+      const a = await AStore.get('admins/' + s.id, { admin: true });
       if (!a || a.status !== 'approved') { logout('관리자 권한이 없어요. (승인이 취소되었거나 회수됨)'); return false; }
     } catch (e) { msg(errText(e), 'err'); return false; }
     return true;
@@ -186,6 +198,7 @@ export function setupAdmin(opts) {
 
   // 2단계: 관리자 로그인 · 권한 요청 · 아름쌤 전용
   function renderAuth() {
+    if (Net.enabled) { renderCloudAuth(); return; }
     const T = S.authTab;
     body.innerHTML = `
       <div class="adm-info">🛡 계정·기록·게임 시작 제한을 관리하려면 기획·제작자 <b>${OWNER}</b>의 승인을 받은 관리자로 로그인해야 해요.</div>
@@ -305,6 +318,85 @@ export function setupAdmin(opts) {
       }).catch((err) => { box.innerHTML = ''; msg(errText(err), 'err'); });
     }
   }
+  // ---------- 🔒 온라인 서버: 구글 계정 로그인 ----------
+  function googleErr(e) {
+    const c = (e && e.code) || '';
+    if (/popup-closed|cancelled-popup/.test(c)) return '구글 로그인 창이 닫혔어요. 다시 눌러 주세요.';
+    if (/popup-blocked/.test(c)) return '팝업이 막혔어요. 주소창 오른쪽의 팝업 차단 표시를 눌러 허용한 뒤 다시 눌러 주세요.';
+    if (/unauthorized-domain/.test(c)) return 'Firebase 콘솔 → Authentication → 설정 → 승인된 도메인에 이 사이트 주소를 추가해야 해요.';
+    if (/operation-not-allowed|configuration-not-found/.test(c)) return 'Firebase 콘솔 → Authentication에서 Google 로그인을 켜야 해요.';
+    return '구글 로그인 중 문제가 생겼어요: ' + (c || (e && e.message) || '');
+  }
+  function renderCloudAuth() {
+    const u = Net.adminUser();
+    if (u) { resolveRole(); return; }
+    body.innerHTML = `
+      <div class="adm-gate">
+        <div class="ag-lock">🔑</div>
+        <h2>구글 계정으로 로그인</h2>
+        <p class="adm-tip">계정·기록·게임 시작 제한은 기획·제작자 <b>${OWNER}</b>의 승인을 받은 선생님만 관리할 수 있어요.<br>처음이면 로그인한 뒤 <b>소속·성함</b>을 적어 권한을 요청해 주세요.</p>
+        <button type="button" class="ab pri big" id="admGoogle">🔑 구글 계정으로 로그인</button>
+        <p class="adm-tip">🔒 서버가 직접 확인해서, 승인받지 않은 계정은 관리 기능을 절대 쓸 수 없어요.<br>이 창(탭)을 닫으면 관리자 로그인은 저절로 풀려요.</p>
+      </div>`;
+    $('admGoogle').addEventListener('click', async () => {
+      try { await Net.adminGoogle(); msg(''); resolveRole(); } catch (e) { msg(googleErr(e), 'err'); }
+    });
+  }
+  async function resolveRole() {
+    const u = Net.adminUser(); if (!u) { renderCloudAuth(); return; }
+    body.innerHTML = '<p class="adm-tip" style="text-align:center">권한을 확인하는 중…</p>';
+    // 아름쌤인지는 서버 규칙만 알고 있다: 아름쌤만 쓸 수 있는 자리에 써 보고, 되면 아름쌤
+    try {
+      await Net.aSet('admin/ownerSeen', { t: Net.now(), email: u.email });
+      S.sess = { role: 'owner', id: u.uid, org: '', name: OWNER, email: u.email, at: Date.now() }; ss.set(SESS_KEY, S.sess);
+      if (sfx) sfx.correct();
+      log('로그인'); S.view = 'dash'; S.tab = 'admins'; render(); msg(`어서 오세요, ${OWNER}! 👑`, 'ok');
+      return;
+    } catch (e) { /* 아름쌤이 아님 */ }
+    let a = null;
+    try { a = await AStore.get('admins/' + u.uid, { admin: true }); } catch (e) { msg(errText(e), 'err'); }
+    if (a && a.status === 'approved') {
+      S.sess = { role: 'admin', id: u.uid, org: a.org, name: a.name, email: u.email, at: Date.now() }; ss.set(SESS_KEY, S.sess);
+      if (sfx) sfx.correct();
+      log('로그인'); S.view = 'dash'; S.tab = 'accounts'; render(); msg(`어서 오세요, ${esc(a.name)} 선생님!`, 'ok');
+      return;
+    }
+    renderRequest(u, a);
+  }
+  function renderRequest(u, a) {
+    const st = a && a.status;
+    let top = '';
+    if (st === 'pending') top = `<div class="adm-info warn">⏳ <b>${esc(a.org)} ${esc(a.name)}</b> 선생님의 권한 요청을 ${OWNER}이 확인하고 있어요. (${fmtDate(a.reqAt)})<br>승인되면 아래 <b>다시 확인</b>을 눌러 주세요.</div>`;
+    else if (st === 'rejected') top = `<div class="adm-info warn">요청이 승인되지 않았어요. 필요하면 ${OWNER}께 여쭤본 뒤 다시 요청해 주세요.</div>`;
+    else if (st === 'revoked') top = `<div class="adm-info warn">관리자 권한이 회수되었어요. 필요하면 ${OWNER}께 여쭤본 뒤 다시 요청해 주세요.</div>`;
+    body.innerHTML = `
+      <div class="adm-info">🔑 로그인한 구글 계정: <b>${esc(u.email)}</b> <button type="button" class="ab tiny" id="admSwitch">다른 계정으로</button></div>
+      ${top}
+      ${st === 'pending' ? '<div class="aa-row"><button type="button" class="ab pri big" id="admRecheck">↻ 다시 확인</button></div>' : `
+      <form class="adm-form" id="admReqForm" autocomplete="off">
+        <h3 style="margin:4px 0;font-weight:400;color:#ffd24a">📝 ${OWNER}에게 관리자 권한 요청하기</h3>
+        <label>소속 <span class="hint">2~20자</span><input class="ai" id="arOrg" maxlength="20" placeholder="예: 인천상정중학교"></label>
+        <label>성함 <span class="hint">2~10자</span><input class="ai" id="arName" maxlength="10" placeholder="예: 홍길동"></label>
+        <button type="submit" class="ab pri big">📨 권한 요청 보내기</button>
+        <p class="adm-tip">${OWNER}이 승인하면 이 구글 계정으로 관리 기능을 쓸 수 있어요.</p>
+      </form>`}`;
+    $('admSwitch').addEventListener('click', async () => { await Net.adminSignOut(); renderCloudAuth(); });
+    if (st === 'pending') { $('admRecheck').addEventListener('click', () => resolveRole()); return; }
+    setTimeout(() => $('arOrg').focus(), 40);
+    $('admReqForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const org = $('arOrg').value.trim().replace(/\s+/g, ' '), name = $('arName').value.trim().replace(/\s+/g, ' ');
+      if (org.length < 2 || org.length > 20) { msg('소속을 2~20자로 써 주세요.', 'err'); return; }
+      if (name.length < 2 || name.length > 10) { msg('성함을 2~10자로 써 주세요.', 'err'); return; }
+      if (/[<>]/.test(org + name)) { msg('소속·성함에 < > 기호는 쓸 수 없어요.', 'err'); return; }
+      try {
+        await AStore.set('admins/' + u.uid, { org, name, email: u.email, status: 'pending', reqAt: Net.now() });
+        if (sfx) sfx.correct();
+        msg(`📨 요청을 보냈어요! ${OWNER}이 승인하면 관리 기능을 쓸 수 있어요.`, 'ok');
+        resolveRole();
+      } catch (err) { msg(errText(err), 'err'); }
+    });
+  }
   function ownerIn() {
     S.sess = { role: 'owner', id: 'owner', org: '', name: OWNER, at: Date.now() }; ss.set(SESS_KEY, S.sess);
     if (sfx) sfx.correct();
@@ -326,7 +418,7 @@ export function setupAdmin(opts) {
       </div>
       <div id="admTab"></div>`;
     body.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { S.tab = b.dataset.tab; renderDash(); }));
-    if (owner && !S.unAdmins) S.unAdmins = AStore.watch('admins', (v) => { S.admins = v || {}; if (S.open && S.view === 'dash') { updatePendBadge(); if (S.tab === 'admins') drawAdmins(); } });
+    if (owner && !S.unAdmins) S.unAdmins = AStore.watch('admins', (v) => { S.admins = v || {}; if (S.open && S.view === 'dash') { updatePendBadge(); if (S.tab === 'admins') drawAdmins(); } }, { admin: true });
     if (S.tab === 'accounts') tabAccounts();
     else if (S.tab === 'records') tabRecords();
     else if (S.tab === 'lock') tabLock();
@@ -341,9 +433,9 @@ export function setupAdmin(opts) {
 
   // 👥 계정 관리 ------------------------------------------------------
   async function loadUsers() {
-    if (Net.enabled) S.users = (await Net.dbGet('users')) || {};
+    if (Net.enabled) S.users = (await Net.aGet('users')) || {};
     else S.users = Save.allLocal() || {};
-    S.susp = (await AStore.get('suspend')) || {};
+    S.susp = (await AStore.get('suspend', { admin: true })) || {};
   }
   function tabAccounts() {
     const box = $('admTab');
@@ -401,7 +493,7 @@ export function setupAdmin(opts) {
         await loadUsers();
       } else if (act === 'del') {
         if (!(await ask('🗑 계정 삭제', `<b>${esc(nick)}</b> 계정을 완전히 지울까요?<br>모든 기록·랭킹·별·셩지엔빠오가 사라지고 <b>되돌릴 수 없어요.</b><br>(같은 닉네임은 나중에 새 계정으로 다시 만들 수 있어요)`, '🗑 영구 삭제'))) return;
-        if (Net.enabled) { await Net.dbRemove('users/' + k); await removeBoards(k); }
+        if (Net.enabled) { await Net.aRemove('users/' + k); await Net.aRemove('nicks/' + k); await removeBoards(k); }
         await AStore.set('deleted/' + k, Net.now());
         await AStore.remove('suspend/' + k); await AStore.remove('recwipe/' + k);
         Save.deleteLocal(nick);
@@ -415,7 +507,7 @@ export function setupAdmin(opts) {
     if (!Net.enabled) return;
     const boards = (await Net.dbGet('boards')) || {};
     const jobs = [];
-    for (const b of Object.keys(boards)) if (boards[b] && boards[b][k] && (!only || only(b))) jobs.push(Net.dbRemove(`boards/${b}/${k}`));
+    for (const b of Object.keys(boards)) if (boards[b] && boards[b][k] && (!only || only(b))) jobs.push(Net.aRemove(`boards/${b}/${k}`));
     await Promise.all(jobs);
   }
   // which: 'all' | 'endless' | { rk, bk }
@@ -423,9 +515,9 @@ export function setupAdmin(opts) {
     const k = keyOf(nick), now = Net.now();
     const tag = which === 'all' ? '_all' : which === 'endless' ? 'endless' : which.rk;
     if (Net.enabled) {
-      if (which === 'all') { await Net.dbRemove(`users/${k}/records`); await Net.dbRemove(`users/${k}/endless`); await removeBoards(k); }
-      else if (which === 'endless') { await Net.dbRemove(`users/${k}/endless`); await Net.dbRemove(`boards/endless/${k}`); }
-      else { await Net.dbRemove(`users/${k}/records/${which.rk}`); await Net.dbRemove(`boards/${which.bk}/${k}`); }
+      if (which === 'all') { await Net.aRemove(`users/${k}/records`); await Net.aRemove(`users/${k}/endless`); await removeBoards(k); }
+      else if (which === 'endless') { await Net.aRemove(`users/${k}/endless`); await Net.aRemove(`boards/endless/${k}`); }
+      else { await Net.aRemove(`users/${k}/records/${which.rk}`); await Net.aRemove(`boards/${which.bk}/${k}`); }
     }
     await AStore.set(`recwipe/${k}/${tag}`, now);   // 학생 기기에 남은 옛 기록도 다음 접속 때 정리된다
     Save.wipeLocal(nick, { [tag]: now });
@@ -539,7 +631,8 @@ export function setupAdmin(opts) {
     box.innerHTML = `
       <p class="adm-tip">선생님들이 보낸 <b>관리자 권한 요청</b>을 승인하거나 거절해요. 승인한 뒤에도 언제든 권한을 회수할 수 있어요.</p>
       <div class="adm-table-wrap"><table class="adm-table" id="aaTable"><tr><td>불러오는 중…</td></tr></table></div>
-      <details class="adm-own"><summary>🔑 ${OWNER} 전용 비밀번호 바꾸기</summary>
+      ${Net.enabled ? `<p class="adm-tip">🔒 ${OWNER} 계정은 서버 보안 규칙에 적힌 구글 계정으로만 정해져요.</p>` : ''}
+      <details class="adm-own" ${Net.enabled ? 'hidden' : ''}><summary>🔑 ${OWNER} 전용 비밀번호 바꾸기</summary>
         <form class="adm-form row" id="aoChange" autocomplete="off">
           <input class="ai" id="aoOld" type="password" placeholder="지금 비밀번호" maxlength="30">
           <input class="ai" id="aoNew" type="password" placeholder="새 비밀번호 (6~30자)" maxlength="30">
@@ -569,14 +662,14 @@ export function setupAdmin(opts) {
       .sort((a, b) => (order[a[1].status] ?? 9) - (order[b[1].status] ?? 9) || (b[1].reqAt || 0) - (a[1].reqAt || 0));
     if (!list.length) { t.innerHTML = '<tr><td class="empty">아직 관리자 요청이 없어요.</td></tr>'; return; }
     const pill = { pending: '<span class="pill wait">⏳ 승인 대기</span>', approved: '<span class="pill ok">✅ 승인됨</span>', rejected: '<span class="pill no">❌ 거절됨</span>', revoked: '<span class="pill no">⛔ 권한 회수</span>' };
-    let h = '<tr><th>상태</th><th>소속</th><th>성함</th><th>요청한 때</th><th>처리한 때</th><th>관리</th></tr>';
+    let h = `<tr><th>상태</th><th>소속</th><th>성함</th>${Net.enabled ? '<th>구글 계정</th>' : ''}<th>요청한 때</th><th>처리한 때</th><th>관리</th></tr>`;
     for (const [id, a] of list) {
       let btn = '';
       if (a.status === 'pending') btn = `<button type="button" class="ab ok sm" data-a="approve" data-id="${esc(id)}">✅ 승인</button><button type="button" class="ab warn sm" data-a="reject" data-id="${esc(id)}">❌ 거절</button>`;
       else if (a.status === 'approved') btn = `<button type="button" class="ab warn sm" data-a="revoke" data-id="${esc(id)}">⛔ 권한 회수</button>`;
       else btn = `<button type="button" class="ab ok sm" data-a="approve" data-id="${esc(id)}">✅ 다시 승인</button>`;
       btn += `<button type="button" class="ab dng sm" data-a="remove" data-id="${esc(id)}">🗑 목록에서 삭제</button>`;
-      h += `<tr class="st-${esc(a.status)}"><td>${pill[a.status] || esc(a.status)}</td><td>${esc(a.org)}</td><td><b>${esc(a.name)}</b></td><td>${fmtDate(a.reqAt)}</td><td>${fmtDate(a.decidedAt)}</td><td class="acts">${btn}</td></tr>`;
+      h += `<tr class="st-${esc(a.status)}"><td>${pill[a.status] || esc(a.status)}</td><td>${esc(a.org)}</td><td><b>${esc(a.name)}</b></td>${Net.enabled ? `<td>${esc(a.email || '')}</td>` : ''}<td>${fmtDate(a.reqAt)}</td><td>${fmtDate(a.decidedAt)}</td><td class="acts">${btn}</td></tr>`;
     }
     t.innerHTML = h;
     t.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => adminAct(b.dataset.a, b.dataset.id)));
@@ -609,10 +702,10 @@ export function setupAdmin(opts) {
       <div class="adm-table-wrap"><table class="adm-table" id="lgTable"><tr><td>불러오는 중…</td></tr></table></div>`;
     const draw = async () => {
       try {
-        const v = (await AStore.get('log')) || {};
+        const v = (await AStore.get('log', { admin: true })) || {};
         const list = Object.entries(v).map(([id, x]) => Object.assign({ id }, x)).sort((a, b) => (b.t || 0) - (a.t || 0));
         // 오래된 기록은 300개를 넘으면 정리
-        if (list.length > 300) for (const x of list.slice(300)) AStore.remove('log/' + x.id).catch(() => {});
+        if (list.length > 300 && S.sess && S.sess.role === 'owner') for (const x of list.slice(300)) AStore.remove('log/' + x.id).catch(() => {});
         const t = $('lgTable'); if (!t) return;
         t.innerHTML = list.length ? '<tr><th>때</th><th>누가</th><th>무엇을</th></tr>' + list.slice(0, 150).map((x) => `<tr><td>${fmtDate(x.t)}</td><td>${esc(x.who)}</td><td>${esc(x.act)}</td></tr>`).join('') : '<tr><td class="empty">기록이 없어요.</td></tr>';
       } catch (e) { msg(errText(e), 'err'); }
