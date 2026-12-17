@@ -58,9 +58,12 @@ export function notice(title, html, opts = {}) {
   }
   el.querySelector('.nt-icon').textContent = opts.icon || '';
   el.querySelector('h3').textContent = title;
-  el.querySelector('p').innerHTML = html;
+  const p = el.querySelector('p'); p.innerHTML = html || ''; p.style.display = html ? '' : 'none';
+  const btn = el.querySelector('button'); btn.style.display = opts.noButton ? 'none' : '';
+  clearTimeout(el._autoClose);
+  if (opts.autoClose) el._autoClose = setTimeout(() => el.classList.remove('show'), opts.autoClose);   // 정해진 시간 뒤 저절로 닫힘
   el.classList.add('show');
-  setTimeout(() => el.querySelector('button').focus(), 30);
+  if (!opts.noButton) setTimeout(() => btn.focus(), 30);
 }
 
 export function setupAdmin(opts) {

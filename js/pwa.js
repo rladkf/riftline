@@ -13,7 +13,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; update(); });
 window.addEventListener('appinstalled', () => {
   deferred = null; update();
-  notice('설치 완료!', '이제 <b>바탕화면</b>이나 <b>시작 메뉴</b>의 🗼 <b>리프트라인</b> 아이콘으로 열면<br>클릭하지 않아도 음악이 바로 흘러나와요. 🎵', { icon: '📲' });
+  notice('설치 완료!', '', { icon: '📲', noButton: true, autoClose: 2000 });   // 2초 뒤 저절로 닫힘
 });
 
 function update() {

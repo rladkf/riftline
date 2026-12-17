@@ -167,7 +167,9 @@ export const Save = {
       if (/user-not-found|user-disabled/.test(c)) return { ok: false, msg: '온라인 계정 정보를 찾을 수 없어요. 선생님께 여쭤 보세요.' };
       if (/too-many-requests/.test(c)) return offline('지금 로그인하는 친구가 너무 많아요. 1~2분 뒤에 다시 해 주세요.');
       if (/network/.test(c)) return offline('인터넷 연결을 확인해 주세요.');
-      if (/operation-not-allowed|configuration-not-found/.test(c)) return { ok: false, msg: '선생님이 Firebase에서 "이메일/비밀번호 로그인"을 켜야 해요.' };
+      if (/operation-not-allowed/.test(c)) return { ok: false, msg: '선생님이 Firebase 콘솔 → Authentication → 로그인 방법에서 "이메일/비밀번호"를 사용 설정해야 해요. (' + c + ')' };
+      if (/configuration-not-found/.test(c)) return { ok: false, msg: '선생님이 Firebase 콘솔 → Authentication에서 "시작하기"를 누르고 "이메일/비밀번호"를 사용 설정해야 해요. (' + c + ')' };
+      if (/api-key|app-not-authorized|unauthorized-domain/.test(c)) return { ok: false, msg: 'Firebase 설정(js/firebase-config.js의 apiKey)이나 승인된 도메인을 확인해야 해요. (' + c + ')' };
       return offline('로그인 중 문제가 생겼어요. 잠시 뒤 다시 해 주세요. (' + (c || (e && e.message) || '') + ')');
     };
     let entry = null;
