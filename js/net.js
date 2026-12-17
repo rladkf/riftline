@@ -4,7 +4,7 @@ import { FIREBASE_CONFIG } from './firebase-config.js?v=12';
 
 const VER = '10.12.2';
 let D = null; let db = null;
-const safeKey = (s) => String(s).replace(/[.#$\[\]\/]/g, '_');
+export const safeKey = (s) => String(s).replace(/[.#$\[\]\/]/g, '_');
 
 export const Net = {
   enabled: false, error: '', offset: 0,
@@ -32,6 +32,18 @@ export const Net = {
   now() { return Date.now() + this.offset; },
   ref(p) { return D.ref(db, p); },
   emit(name, v) { const h = this.handlers[name]; if (h) { try { h(v); } catch (e) { console.error(e); } } },
+
+  // ---------- 범용 읽기·쓰기 (관리자 모드에서 사용) ----------
+  async dbGet(p) { if (!this.enabled) return null; const s = await D.get(this.ref(p)); return s.exists() ? s.val() : null; },
+  async dbSet(p, v) { if (!this.enabled) return; await D.set(this.ref(p), v == null ? null : JSON.parse(JSON.stringify(v))); },
+  async dbUpdate(p, v) { if (!this.enabled) return; await D.update(this.ref(p), JSON.parse(JSON.stringify(v))); },
+  async dbRemove(p) { if (!this.enabled) return; await D.remove(this.ref(p)); },
+  async dbPush(p, v) { if (!this.enabled) return null; const r = await D.push(this.ref(p), JSON.parse(JSON.stringify(v))); return r.key; },
+  dbWatch(p, cb, onErr) {
+    if (!this.enabled) { cb(null); return () => {}; }
+    try { return D.onValue(this.ref(p), (snap) => cb(snap.val()), (err) => { console.warn('구독 실패', p, err); if (onErr) onErr(err); }); }
+    catch (e) { if (onErr) onErr(e); return () => {}; }
+  },
 
   // ---------- 계정 ----------
   async getUser(nick) {

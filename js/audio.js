@@ -1,6 +1,6 @@
 // 합성 효과음 + 배경음악 (외부 음원 없이 WebAudio로 생성)
 export class Sfx {
-  constructor() { this.ctx = null; this.muted = false; this.ready = false; this.music = null; }
+  constructor() { this.ctx = null; this.muted = false; this.ready = false; this.music = null; this.title = null; this.brk = null; }
 
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -71,50 +71,211 @@ export class Sfx {
     s.connect(f).connect(g).connect(dest || this.master); s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
 
-  // ---------- 1. 튜토리얼 배경음악 (경쾌한 항구 모험곡, 직접 작곡) ----------
+  // =====================================================================
+  //  🎵 배경음악 3종 (모두 WebAudio로 직접 작곡 · 외부 음원 없음)
+  //   - startTitle  : 첫 화면(로딩·로그인·메뉴) 테마 「노을항의 등대 수호대」
+  //   - startMusic  : 튜토리얼 — 발랄하고 통통 튀는 곡 「통통 제트보드」
+  //   - startBreak  : 오래 했을 때 쉬는 시간 — 5분짜리 잔잔한 곡 「등대 아래 쉼표」
+  // =====================================================================
+  unlocked() { return !!(this.ctx && this.ctx.state === 'running'); }
+
+  // 공용 스케줄러: step초마다 fn(n, t)를 미리 예약한다 (탭이 숨겨지면 더 넉넉히 예약)
+  _run(st, step, fn) {
+    const c = this.ctx; let n = 0, next = c.currentTime + 0.15;
+    const tick = () => {
+      if (st.dead) return;
+      const ahead = document.hidden ? 1.6 : 0.35;
+      while (next < c.currentTime + ahead) { fn(n, next); n++; next += step; }
+    };
+    st.timer = setInterval(tick, 50); tick();
+  }
+  _stopLoop(name, fade = 0.8) {
+    const st = this[name]; if (!st) return;
+    this[name] = null; st.dead = true; clearInterval(st.timer); clearTimeout(st.endTimer);
+    const t = this.ctx.currentTime;
+    st.g.gain.cancelScheduledValues(t); st.g.gain.setValueAtTime(Math.max(0.0001, st.g.gain.value), t);
+    st.g.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+    setTimeout(() => {
+      for (const nd of st.nodes || []) { try { nd.stop(); } catch (e) { /* 무시 */ } }
+      try { st.g.disconnect(); } catch (e) { /* 무시 */ }
+    }, fade * 1000 + 250);
+  }
+  _d(t) { return Math.max(0, t - this.ctx.currentTime); }
+  // 악기 한 음 (o: type·vol·dest·a(어택)·sus(지속)·r(여운)·cut(필터)·vib(떨림)·detune)
+  _v(midi, t, dur, o) {
+    const c = this.ctx; const f = 440 * Math.pow(2, (midi - 69) / 12);
+    const osc = c.createOscillator(); osc.type = o.type || 'triangle'; osc.frequency.setValueAtTime(f, t);
+    if (o.detune) osc.detune.value = o.detune;
+    const e = c.createGain(); const a = o.a || 0.012;
+    e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(o.vol, t + a);
+    if (o.sus) e.gain.setValueAtTime(o.vol, t + Math.max(a + 0.01, dur - (o.r || 0.3)));
+    e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let out = osc;
+    if (o.cut) { const fl = c.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = o.cut; fl.Q.value = o.q || 0.7; osc.connect(fl); out = fl; }
+    if (o.vib) {
+      const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = o.vibRate || 5.2; lg.gain.value = f * o.vib;
+      l.connect(lg).connect(osc.frequency); l.start(t); l.stop(t + dur + 0.05);
+    }
+    out.connect(e).connect(o.dest); osc.start(t); osc.stop(t + dur + 0.05);
+  }
+  _kick(t, vol, dest) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.22);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(g).connect(dest); o.start(t); o.stop(t + 0.35);
+  }
+  _snare(t, vol, dest) {
+    this.noiseHit(0.18, 1900, vol, 'bandpass', this._d(t), 0.9, null, dest);
+    this.tone(200, 0.1, 'triangle', vol * 0.6, this._d(t), 120, dest);
+  }
+  _hat(t, vol, dest) { this.noiseHit(0.04, 8000, vol, 'highpass', this._d(t), 0.8, null, dest); }
+  _clap(t, vol, dest) { for (let k = 0; k < 3; k++) this.noiseHit(0.07, 1500, vol, 'bandpass', this._d(t) + k * 0.012, 1.3, null, dest); }
+  _mallet(midi, t, dur, vol, dest) {      // 마림바·실로폰 같은 통통 소리
+    this._v(midi, t, dur, { type: 'sine', vol, dest, a: 0.004 });
+    this._v(midi + 24, t, dur * 0.25, { type: 'sine', vol: vol * 0.22, dest, a: 0.002 });
+    this._v(midi, t, dur * 0.5, { type: 'triangle', vol: vol * 0.3, dest, a: 0.004 });
+  }
+  _musicBox(midi, t, dur, vol, dest) {    // 오르골 소리
+    this._v(midi, t, dur, { type: 'sine', vol, dest, a: 0.006 });
+    this._v(midi + 12, t, dur * 0.6, { type: 'sine', vol: vol * 0.28, dest, a: 0.004 });
+    this._v(midi + 19, t, dur * 0.3, { type: 'sine', vol: vol * 0.12, dest, a: 0.003 });
+  }
+  _chime(freqs, t, vol, dest) { freqs.forEach((f, i) => this.tone(f * (1 + i * 0.002), 2.4 - i * 0.3, 'sine', vol / (i + 1), this._d(t), null, dest)); }
+
+  // ---------- 🗼 첫 화면 테마 「노을항의 등대 수호대」 (100 BPM · 라단조 → 바장조로 밝아지는 바다 모험곡) ----------
+  startTitle() {
+    this.init(); if (!this.ready || this.title) return;
+    const c = this.ctx, g = c.createGain();
+    g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(0.5, c.currentTime + 2.5);
+    g.connect(this.master);
+    // 파도 소리: 천천히 밀려왔다 빠진다
+    const w = c.createBufferSource(); w.buffer = this.noise; w.loop = true;
+    const wf = c.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 520;
+    const wg = c.createGain(); wg.gain.value = 0.05;
+    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.12; lg.gain.value = 0.04;
+    lfo.connect(lg).connect(wg.gain); w.connect(wf).connect(wg).connect(g); w.start(); lfo.start();
+    const st = { g, nodes: [w, lfo] };
+    this.title = st;
+    const step = 60 / 100 / 2;
+    this._run(st, step, (n, t) => this._titleBeat(n, t, g, step));
+  }
+  stopTitle(fade = 1.0) { this._stopLoop('title', fade); }
+  _titleBeat(n, t, g, step) {
+    const i = n % 192, bar = Math.floor(i / 8), s = i % 8, sec = bar < 8 ? 0 : bar < 16 ? 1 : 2;
+    const C = TITLE_CH[TITLE_PROG[bar]];
+    if (s === 0) {   // 현악 패드
+      for (const p of C.p) for (const dt of [-7, 7]) this._v(p, t, step * 8 + 0.15, { type: 'sawtooth', vol: sec === 0 ? 0.012 : 0.016, dest: g, a: 0.45, sus: true, r: 0.5, cut: sec === 0 ? 900 : 1500, detune: dt });
+    }
+    // 반짝이는 아르페지오
+    const arp = C.p[[0, 1, 2, 1, 2, 1, 0, 1][s]] + 12;
+    this._v(arp, t, step * 0.9, { type: 'triangle', vol: sec === 0 ? 0.034 : 0.026, dest: g });
+    // 베이스
+    if (s === 0) this._v(C.b, t, step * 3.6, { type: 'triangle', vol: 0.24, dest: g });
+    if (s === 4) this._v(C.b + (sec ? 7 : 0), t, step * 2.6, { type: 'triangle', vol: 0.17, dest: g });
+    if (sec && s === 6) this._v(C.b + 12, t, step * 1.2, { type: 'triangle', vol: 0.12, dest: g });
+    // 멜로디: 1부 플루트 → 2부 호른(영웅적으로) → 3부 현악
+    for (const [pos, m, len] of TITLE_MEL[bar]) {
+      if (pos !== s) continue;
+      const d = len * step * 0.96;
+      if (sec === 0) {
+        this._v(m, t, d, { type: 'triangle', vol: 0.12, dest: g, a: 0.05, sus: true, r: 0.25, vib: 0.006 });
+        this._v(m + 12, t, d, { type: 'sine', vol: 0.025, dest: g, a: 0.05, sus: true, r: 0.25 });
+      } else if (sec === 1) {
+        this._v(m - 12, t, d, { type: 'sawtooth', vol: 0.075, dest: g, a: 0.06, sus: true, r: 0.2, cut: 1700, vib: 0.004 });
+        this._v(m - 12, t, d, { type: 'square', vol: 0.025, dest: g, a: 0.06, sus: true, r: 0.2, cut: 1000 });
+        this._v(m, t, d, { type: 'triangle', vol: 0.06, dest: g, a: 0.05, sus: true, r: 0.2 });
+      } else {
+        this._v(m, t, d, { type: 'sawtooth', vol: 0.045, dest: g, a: 0.08, sus: true, r: 0.3, cut: 2400, vib: 0.005 });
+        this._v(m, t, d, { type: 'triangle', vol: 0.08, dest: g, a: 0.06, sus: true, r: 0.3 });
+      }
+    }
+    // 타악기
+    if (sec === 0) { if (s === 0 && bar % 2 === 0) this._kick(t, 0.22, g); }
+    else {
+      if (s === 0 || s === 4 || (s === 7 && bar % 2 === 1)) this._kick(t, 0.32, g);
+      if (s === 2 || s === 6) this._snare(t, sec === 1 ? 0.16 : 0.12, g);
+      if (s % 2 === 1) this._hat(t, 0.035, g);
+    }
+    if (bar === 15 && s >= 4) this._v([57, 55, 52, 50][s - 4], t, step * 0.9, { type: 'sine', vol: 0.3, dest: g, a: 0.004 });   // 둥둥둥둥 북 채움
+    if ((bar === 8 || bar === 16) && s === 0) this.noiseHit(1.8, 5000, 0.1, 'highpass', this._d(t), 0.6, 9000, g);   // 심벌
+    // 등대 종소리 (곡이 시작할 때마다)
+    if (bar === 0 && s === 0) this._chime([587, 880, 1175, 1760], t, 0.1, g);
+    if (bar === 4 && s === 0) this._chime([440, 659, 880], t, 0.06, g);
+    if (bar === 2 && s === 3) this.gullCry(this._d(t), 1.05, g, 0.22);   // 멀리서 갈매기
+    if (bar === 5 && s === 5) this.gullCry(this._d(t), 0.95, g, 0.16);
+  }
+
+  // ---------- 📖 튜토리얼 「통통 제트보드」 (132 BPM · 다장조 · 통통 튀는 베이스와 마림바) ----------
   startMusic() {
     this.init(); if (!this.ready || this.music) return;
     const c = this.ctx; const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(0.42, c.currentTime + 1.2);
+    g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(0.45, c.currentTime + 0.6);
     g.connect(this.master);
-    const step = 60 / 112 / 2; let n = 0, next = c.currentTime + 0.12;
-    const music = { g, timer: 0 };
-    const tick = () => {
-      if (this.music !== music) return;
-      while (next < c.currentTime + 0.3) { this._beat(n, next, g, step); n++; next += step; }
-    };
-    this.music = music; music.timer = setInterval(tick, 60); tick();
+    const st = { g, nodes: [] };
+    this.music = st;
+    const step = 60 / 132 / 2;
+    this._run(st, step, (n, t) => this._beat(n, t, g, step));
   }
-  stopMusic() {
-    if (!this.music) return;
-    const m = this.music; this.music = null; clearInterval(m.timer);
-    const t = this.ctx.currentTime;
-    m.g.gain.cancelScheduledValues(t); m.g.gain.setValueAtTime(Math.max(0.0001, m.g.gain.value), t);
-    m.g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
-    setTimeout(() => { try { m.g.disconnect(); } catch (e) { /* 무시 */ } }, 1000);
-  }
-  _note(midi, t, dur, type, vol, dest) {
-    const c = this.ctx; const f = 440 * Math.pow(2, (midi - 69) / 12);
-    const o = c.createOscillator(), e = c.createGain();
-    o.type = type; o.frequency.setValueAtTime(f, t);
-    e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(vol, t + 0.015); e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(e).connect(dest); o.start(t); o.stop(t + dur + 0.05);
-  }
+  stopMusic() { this._stopLoop('music', 0.6); }
   _beat(n, t, g, step) {
-    const MEL = [
-      72, 0, 76, 0, 79, 0, 81, 79, 76, 0, 74, 0, 72, 0, 0, 0,
-      69, 0, 72, 0, 76, 0, 74, 72, 74, 0, 0, 0, 0, 0, 0, 0,
-      72, 0, 74, 0, 76, 0, 79, 0, 81, 0, 79, 0, 76, 0, 74, 0,
-      76, 0, 74, 0, 72, 0, 74, 0, 79, 0, 0, 0, 67, 0, 0, 0,
-    ];
-    const BASS = [48, 45, 41, 43];
-    const CH = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
-    const i = n % 64, bar = Math.floor(i / 16), s = i % 16;
-    if (MEL[i]) this._note(MEL[i], t, step * 1.8, 'triangle', 0.17, g);
-    if (s % 4 === 0) this._note(BASS[bar] + (s === 8 ? 7 : 0), t, step * 1.7, 'sine', 0.34, g);
-    if (s % 4 === 2) for (const x of CH[bar]) this._note(x, t, step * 0.9, 'square', 0.022, g);
-    if (s % 8 === 0) this.tone(130, 0.18, 'sine', 0.3, t - this.ctx.currentTime, 50, g);
-    if (s % 2 === 1) this.noiseHit(0.05, 7000, 0.05, 'highpass', t - this.ctx.currentTime, 0.8, null, g);
+    const i = n % 128, bar = i >> 3, s = i & 7, C = TUT_CH[TUT_PROG[bar]];
+    const m = TUT_MEL[i];
+    if (m) { this._mallet(m, t, step * 1.5, 0.15, g); this._v(m + 12, t, step * 0.5, { type: 'square', vol: 0.012, dest: g, cut: 3000 }); }
+    // 통통 베이스: 근음 ↔ 한 옥타브 위를 번갈아
+    if (s % 2 === 0) {
+      const b = C.b + (s % 4 === 2 ? 12 : 0);
+      this._v(b, t, step * 0.75, { type: 'sine', vol: 0.24, dest: g, a: 0.004 });
+      this._v(b, t, step * 0.5, { type: 'square', vol: 0.05, dest: g, cut: 800, a: 0.004 });
+    }
+    // 뒷박 짧은 화음 (깡충깡충)
+    if (s % 2 === 1) for (const p of C.p) this._v(p, t, step * 0.42, { type: 'square', vol: 0.014, dest: g, cut: 2600, a: 0.003 });
+    if (s === 0 || s === 4) this._kick(t, 0.34, g);
+    if (s === 2 || s === 6) this._clap(t, 0.11, g);
+    this._hat(t, s % 2 ? 0.022 : 0.036, g);
+    if (bar % 4 === 3 && s === 6) this.tone(260, 0.28, 'sine', 0.12, this._d(t), 900, g);           // 보잉~
+    if ((bar === 7 || bar === 15) && s === 4) [84, 88, 91, 96].forEach((x, k) => this._mallet(x, t + k * step * 0.25, step, 0.08, g));   // 반짝 글리산도
+  }
+
+  // ---------- 🌙 쉬는 시간 「등대 아래 쉼표」 (72 BPM · 바장조 · 오르골 · 정확히 5분 뒤 끝남) ----------
+  // remain: 남은 초 (새로고침 뒤 이어서 틀 때는 남은 시간만큼만)
+  startBreak(remain = 300) {
+    this.init(); if (!this.ready) return;
+    this._stopLoop('brk', 0.3);
+    const c = this.ctx, g = c.createGain(), t0 = c.currentTime + 0.05;
+    const total = Math.max(3, remain), end = t0 + total, peak = 0.55;
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(peak, t0 + Math.min(3, total / 3));
+    g.gain.setValueAtTime(peak, Math.max(t0 + Math.min(3, total / 3) + 0.01, end - 8));
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    g.connect(this.master);
+    const w = c.createBufferSource(); w.buffer = this.noise; w.loop = true;
+    const wf = c.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 420;
+    const wg = c.createGain(); wg.gain.value = 0.035;
+    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.09; lg.gain.value = 0.03;
+    lfo.connect(lg).connect(wg.gain); w.connect(wf).connect(wg).connect(g); w.start(t0); lfo.start(t0); w.stop(end + 0.1); lfo.stop(end + 0.1);
+    const st = { g, nodes: [w, lfo], end };
+    this.brk = st;
+    const step = 60 / 72 / 2, skip = Math.max(0, Math.round((300 - total) / step));   // 이어서 틀면 곡 중간부터
+    this._run(st, step, (n, t) => { if (t < end - 0.6) this._breakBeat(n + skip, t, g, step, end); });
+    st.endTimer = setTimeout(() => { if (this.brk === st) { this.brk = null; st.dead = true; clearInterval(st.timer); setTimeout(() => { try { g.disconnect(); } catch (e) { /* 무시 */ } }, 500); } }, total * 1000 + 400);
+  }
+  stopBreak() { this._stopLoop('brk', 1.2); }
+  breakChime() { if (!this.ready) return; this._chime([1047, 1568, 2093], this.ctx.currentTime + 0.02, 0.07, this.brk ? this.brk.g : this.master); }
+  _breakBeat(n, t, g, step, end) {
+    const bar = Math.floor(n / 8), s = n % 8, k = bar % 16, C = BRK_CH[BRK_PROG[k]];
+    const left = end - t;
+    if (s === 0) {   // 따뜻한 패드
+      const len = Math.min(step * 8 + 0.6, left);
+      for (const p of C.p) { this._v(p, t, len, { type: 'sine', vol: 0.03, dest: g, a: 1.0, sus: true, r: 0.8 }); this._v(p - 12, t, len, { type: 'triangle', vol: 0.012, dest: g, a: 1.2, sus: true, r: 0.8 }); }
+    }
+    if (bar < 4 || bar >= 84) return;          // 처음과 끝은 패드와 파도만
+    const arpOn = (bar >= 4 && bar < 20) || (bar >= 36 && bar < 52) || (bar >= 68 && bar < 84);
+    const melOn = bar >= 20 && bar < 84;
+    if (arpOn) { const a = [C.b + 12, C.p[1], C.p[2], C.p[1] + 12][s % 4]; this._v(a, t, step * 1.8, { type: 'triangle', vol: 0.03, dest: g, a: 0.01 }); }
+    if (bar >= 36 && bar < 68 && (s === 0 || s === 4)) this._v(C.b, t, step * 3.5, { type: 'sine', vol: 0.13, dest: g, a: 0.05 });
+    if (melOn) {
+      const up = bar >= 52 && bar < 68 ? 12 : 0;
+      for (const [pos, m, len] of BRK_MEL[k]) if (pos === s && (up === 0 || len >= 4)) this._musicBox(m + up, t, Math.min(len * step * 1.3, left), up ? 0.06 : 0.085, g);
+    }
   }
 
   // ---------- 효과음 ----------
@@ -195,13 +356,13 @@ export class Sfx {
 
   // ---------- 5. 아이템마다 어울리는 큰 효과음 ----------
   // 갈매기 울음 한 번 ("끼-룩"): 높게 치솟았다가 꺾여 내려오는 거친 소리
-  gullCry(delay = 0, pitch = 1) {
+  gullCry(delay = 0, pitch = 1, dest = null, vol = 1) {
     if (!this.ready) return;
-    const c = this.ctx, t = c.currentTime + delay, B = this.itemBus;
+    const c = this.ctx, t = c.currentTime + delay, B = dest || this.itemBus;
     const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2300 * pitch; f.Q.value = 1.6;
     const g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.36, t + 0.03); g.gain.setValueAtTime(0.3, t + 0.12);
-    g.gain.exponentialRampToValueAtTime(0.22, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    g.gain.exponentialRampToValueAtTime(0.36 * vol, t + 0.03); g.gain.setValueAtTime(0.3 * vol, t + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.22 * vol, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
     f.connect(g).connect(B);
     for (const [type, mul] of [['sawtooth', 1], ['square', 1.5]]) {
       const o = c.createOscillator(); o.type = type;
@@ -213,7 +374,7 @@ export class Sfx {
       lfo.connect(lg).connect(o.frequency); lfo.start(t); lfo.stop(t + 0.45);
       o.connect(f); o.start(t); o.stop(t + 0.45);
     }
-    this.noiseHit(0.25, 3200 * pitch, 0.12, 'bandpass', delay, 2, 1600, B);
+    this.noiseHit(0.25, 3200 * pitch, 0.12 * vol, 'bandpass', delay, 2, 1600, B);
   }
   // 끼룩끼룩 (여러 마리)
   gullCall() { this.gullCry(0, 1); this.gullCry(0.38, 1.08); this.gullCry(0.95, 0.94); this.gullCry(1.3, 1.12); }
@@ -271,3 +432,49 @@ export class Sfx {
     }
   }
 }
+
+// ---------- 🎼 악보 ----------
+// 첫 화면 테마: 1~8마디(잔잔한 바다) · 9~16마디(호른의 모험 테마) · 17~24마디(밝아지는 다리)
+const TITLE_CH = {
+  Dm: { b: 38, p: [62, 65, 69] }, Bb: { b: 34, p: [58, 62, 65] }, F: { b: 41, p: [60, 65, 69] }, C: { b: 36, p: [60, 64, 67] },
+  Gm: { b: 43, p: [58, 62, 67] }, A: { b: 45, p: [61, 64, 69] }, Am: { b: 45, p: [60, 64, 69] },
+};
+const TITLE_PROG = ['Dm', 'Bb', 'F', 'C', 'Dm', 'Bb', 'Gm', 'A', 'Dm', 'Bb', 'F', 'C', 'Dm', 'Bb', 'C', 'Dm', 'Bb', 'C', 'Am', 'Dm', 'Gm', 'C', 'F', 'A'];
+const TITLE_MEL = [   // [마디 안 위치(8분음표), 음, 길이]
+  [[0, 69, 2], [2, 74, 2], [4, 76, 1], [5, 77, 3]], [[0, 76, 2], [2, 74, 2], [4, 70, 4]],
+  [[0, 72, 2], [2, 69, 2], [4, 72, 1], [5, 77, 3]], [[0, 76, 6], [6, 72, 2]],
+  [[0, 69, 2], [2, 74, 2], [4, 76, 1], [5, 77, 3]], [[0, 79, 2], [2, 77, 2], [4, 74, 4]],
+  [[0, 74, 2], [2, 77, 2], [4, 79, 2], [6, 82, 2]], [[0, 81, 8]],
+  [[0, 74, 3], [3, 74, 1], [4, 81, 4]], [[0, 79, 1], [1, 77, 1], [2, 79, 2], [4, 74, 4]],
+  [[0, 72, 3], [3, 72, 1], [4, 77, 2], [6, 81, 2]], [[0, 79, 6], [6, 76, 2]],
+  [[0, 74, 3], [3, 74, 1], [4, 81, 3], [7, 84, 1]], [[0, 82, 2], [2, 81, 2], [4, 79, 2], [6, 77, 2]],
+  [[0, 76, 2], [2, 79, 2], [4, 84, 4]], [[0, 86, 8]],
+  [[0, 77, 2], [2, 74, 2], [4, 77, 2], [6, 82, 2]], [[0, 79, 4], [4, 76, 4]],
+  [[0, 76, 2], [2, 72, 2], [4, 76, 2], [6, 81, 2]], [[0, 77, 4], [4, 74, 4]],
+  [[0, 74, 2], [2, 79, 2], [4, 82, 2], [6, 86, 2]], [[0, 84, 3], [3, 82, 1], [4, 79, 4]],
+  [[0, 81, 2], [2, 77, 2], [4, 72, 2], [6, 77, 2]], [[0, 76, 4], [4, 73, 4]],
+];
+// 튜토리얼: 16마디 × 8분음표 (0 = 쉼표)
+const TUT_CH = {
+  C: { b: 36, p: [64, 67, 72] }, Am: { b: 45, p: [64, 69, 72] }, F: { b: 41, p: [65, 69, 72] }, G: { b: 43, p: [62, 67, 71] },
+  Dm: { b: 38, p: [62, 65, 69] }, Em: { b: 40, p: [64, 67, 71] },
+};
+const TUT_PROG = ['C', 'Am', 'F', 'G', 'C', 'Am', 'Dm', 'G', 'F', 'G', 'Em', 'Am', 'F', 'G', 'C', 'G'];
+const TUT_MEL = [
+  72, 0, 76, 79, 0, 76, 72, 0, 74, 0, 76, 0, 72, 0, 69, 0, 77, 0, 76, 77, 0, 81, 79, 0, 79, 0, 0, 74, 76, 0, 79, 0,
+  84, 0, 79, 76, 0, 79, 84, 0, 81, 0, 79, 0, 76, 0, 72, 0, 74, 77, 81, 0, 79, 77, 76, 74, 72, 0, 79, 0, 72, 0, 0, 0,
+  81, 0, 81, 79, 81, 0, 84, 0, 83, 0, 79, 0, 74, 0, 79, 0, 79, 0, 76, 0, 71, 0, 76, 79, 81, 0, 0, 0, 76, 0, 72, 0,
+  77, 0, 81, 0, 84, 0, 81, 0, 79, 0, 83, 0, 86, 0, 83, 0, 84, 0, 79, 0, 76, 79, 84, 0, 86, 0, 0, 0, 79, 0, 0, 0,
+];
+// 쉬는 시간: 16마디를 돌며 악기가 하나씩 들어왔다 빠진다
+const BRK_CH = {
+  F: { b: 41, p: [65, 69, 72] }, Am: { b: 45, p: [64, 69, 72] }, Bb: { b: 46, p: [65, 70, 74] }, C: { b: 48, p: [64, 67, 72] },
+  Dm: { b: 50, p: [62, 65, 69] }, Gm: { b: 43, p: [62, 67, 70] },
+};
+const BRK_PROG = ['F', 'Am', 'Bb', 'C', 'F', 'Dm', 'Gm', 'C', 'Bb', 'C', 'Am', 'Dm', 'Gm', 'C', 'F', 'F'];
+const BRK_MEL = [
+  [[0, 72, 4], [4, 69, 2], [6, 72, 2]], [[0, 76, 4], [4, 74, 2], [6, 72, 2]], [[0, 74, 6], [6, 70, 2]], [[0, 72, 8]],
+  [[0, 69, 2], [2, 72, 2], [4, 77, 4]], [[0, 76, 2], [2, 74, 2], [4, 72, 4]], [[0, 70, 2], [2, 74, 2], [4, 72, 2], [6, 70, 2]], [[0, 67, 8]],
+  [[0, 74, 4], [4, 77, 4]], [[0, 76, 4], [4, 72, 4]], [[0, 72, 2], [2, 76, 2], [4, 81, 4]], [[0, 79, 2], [2, 77, 2], [4, 74, 4]],
+  [[0, 74, 4], [4, 77, 2], [6, 74, 2]], [[0, 72, 4], [4, 70, 2], [6, 67, 2]], [[0, 69, 8]], [[0, 65, 8]],
+];

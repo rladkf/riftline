@@ -12,7 +12,7 @@ import { Player, PHYS, angDiff } from './player.js?v=12';
 import { Bot, BOT_PROFILES } from './bots.js?v=12';
 import { Particles } from './fx.js?v=12';
 import { Sfx } from './audio.js?v=12';
-import { Save } from './save.js?v=12';
+import { Save, SUSPEND_MSG } from './save.js?v=12';
 import { Net } from './net.js?v=12';
 import { START, CHECKPOINTS, FINISH, WATER_Y, DECK_Y } from './course.js?v=12';
 import { makeStage, freeRules, endlessRules, CHAPTERS, MAPS, chapterIndexById, describeStage, starsFor, STAGE_COUNT, SHARD_POOL } from './stages.js?v=12';
@@ -29,6 +29,9 @@ import { Chinatown } from './chinatown.js?v=12';
 import { Tutorial } from './tutorial.js?v=12';
 import { setupTouch } from './touch.js?v=12';
 import { setupHudExtra } from './hud-extra.js?v=12';
+import { setupAdmin, notice } from './admin.js?v=12';
+import { Gate, fmtLeft, fmtClock } from './adminstore.js?v=12';
+import { setupWellness } from './wellness.js?v=12';
 
 window.__riftlineBooted = true;
 PHYS.WIRE_RANGE = 50; // 3. 고리는 50m 안에서만 걸린다 (빵빵은 능력으로 65m)
@@ -68,6 +71,7 @@ const sfx = new Sfx();
 let world, ext, monster, player, splashFx, glowFx, items, chaser, chinatown, tutorial, touch, preview, hudExtra, restProps;
 let bots = [];
 const remotes = new Map();
+let admin = null, wellness = null;   // 🔐 관리자 모드 · 🌙 쉬어 가기
 
 const game = {
   state: 'loading', mode: 'solo', botCount: 4, difficulty: 'normal', nick: null, charId: 'lupi', charSel: 'lupi',
@@ -80,6 +84,25 @@ const game = {
 };
 const input = { up: false, down: false, left: false, right: false, jumpPressed: false, jumpHeld: false, wire: false, drift: false, nitroPressed: false, ax: 0, ay: 0 };
 const wireSrc = { key: false, mouse: false, touch: false };
+
+// ---------- 🎵 첫 화면 배경음악: 로딩·로그인·메뉴에서는 어떤 버튼을 눌러도 계속 흐른다 ----------
+// (튜토리얼을 열거나 게임을 시작하거나 쉬는 시간이 되면 멈추고, 메뉴로 돌아오면 다시 흐른다)
+function wantTitleMusic() {
+  return (game.state === 'loading' || game.state === 'login' || game.state === 'menu')
+    && !(tutorial && tutorial.isOpen) && !(wellness && wellness.active) && !$('error').classList.contains('show');
+}
+function syncTitleMusic() {
+  try {
+    const want = wantTitleMusic();
+    if (want && !sfx.title) sfx.startTitle();
+    else if (!want && sfx.title) sfx.stopTitle();
+    $('musicChip').classList.toggle('show', want && !sfx.unlocked() && !sfx.muted);
+  } catch (e) { console.warn('배경음악', e); }
+}
+// 브라우저는 사람이 화면을 한 번 눌러야 소리를 내 준다 → 첫 클릭·터치·키에 맞춰 음악을 깨운다
+for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, () => { sfx.init(); setTimeout(syncTitleMusic, 60); }, { capture: true, passive: true });
+setInterval(syncTitleMusic, 250);
+syncTitleMusic();
 
 // ---------- UI 헬퍼 ----------
 const screens = ['loading', 'login', 'menu', 'pause', 'result', 'error'];
@@ -137,19 +160,39 @@ async function boot() {
     splashFx = new Particles(scene, 1600, false);
     glowFx = new Particles(scene, 1200, true);
     tutorial = new Tutorial(sfx);
-    tutorial.onClose = () => { if (game.state === 'login') setTimeout(() => $('nick').focus(), 50); };
+    tutorial.onClose = () => { syncTitleMusic(); if (game.state === 'login') setTimeout(() => $('nick').focus(), 50); };
     touch = setupTouch({ input, onLook: (dx, dy) => orbitBy(dx, dy, 0.007), onButton: onTouchButton });
     preview = createPreview($('charPreview'));
     hudExtra = setupHudExtra({ onHelp: openHelp, onUseItem: (i) => useItem(i) });
+    admin = setupAdmin({ sfx, maps: MAPS, layouts: LAYOUTS, boardKey, recKey, onClose: () => { if (game.state === 'menu') { refreshMenuInfo(); updateLockBanner(); } } });
+    wellness = setupWellness({
+      sfx, ctx: () => ({ state: game.state, nick: game.nick }),
+      onShow: onBreakShow,
+      onAgain: () => { if (game.nick) enterMenu(); else enterLogin(); },
+      onQuit: () => {
+        Net.leaveRoom(); clearRemotes();
+        if (game.state !== 'menu' && game.state !== 'login') enterMenu();
+        Save.logout(); game.nick = null; Gate.watchUser(null); closePanels();
+      },
+      onHome: () => enterLogin(),
+    });
+    Gate.onChange = onGateChange;
     scrollTopOnOpen();
     setupNetHandlers();
     setLoading(0.97, '서버 확인 중…');
     await Promise.race([netP, wait(7000)]);
+    Gate.restart(); netP.then(() => Gate.restart()).catch(() => {});
     setLoading(1, '출발 준비 완료!');
     renderer.compile(scene, camera);
     await wait(100);
-    const cur = Save.current();
+    let cur = Save.current(), bootMsg = '';
+    if (cur) {   // 🔐 관리자가 그사이 임시보호·삭제했는지 확인
+      const acc = await Promise.race([Save.access(cur), wait(4000).then(() => null)]);
+      if (acc && (acc.purged || acc.suspended)) { Save.logout(); cur = null; bootMsg = acc.suspended ? SUSPEND_MSG : '관리자가 이 계정을 삭제했어요. 새 닉네임으로 다시 시작해 주세요.'; }
+    }
     if (cur) enterMenu(cur); else enterLogin();
+    if (bootMsg) notice('계정 안내', bootMsg, { icon: '🛡' });
+    wellness.restore();   // 새로고침해도 쉬는 시간은 이어진다
     last = performance.now();
     requestAnimationFrame(loop);
   } catch (e) { showError(e); }
@@ -216,11 +259,13 @@ function initMapSelectors() {
 // ---------- 로그인 / 메뉴 ----------
 function enterLogin() {
   game.state = 'login'; only('login'); show('hud', false);
+  Gate.watchUser(null); game.kick = null;
   updateNetState();
   setTimeout(() => { if (!tutorial.isOpen) $('nick').focus(); }, 50);
 }
 $('pwToggle').addEventListener('click', () => { const p = $('pass'); p.type = p.type === 'password' ? 'text' : 'password'; });
-$('btnTutorialLogin').addEventListener('click', () => tutorial.open());
+$('btnTutorialLogin').addEventListener('click', () => { tutorial.open(); syncTitleMusic(); });
+$('btnAdminLogin').addEventListener('click', () => { sfx.init(); admin.open(); });
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault(); sfx.init();
   const nick = $('nick').value.trim(), pass = $('pass').value;
@@ -230,7 +275,7 @@ $('loginForm').addEventListener('submit', async (e) => {
     const r = await Save.login(nick, pass);
     if (!r.ok) { msg.textContent = r.msg; return; }
     msg.classList.add('ok');
-    msg.textContent = r.created ? `새 수호대원 등록 완료! 환영해요, ${r.nick}` : `다시 만나서 반가워요, ${r.nick}!` + (r.cloud ? ' (온라인 기록을 불러왔어요)' : '');
+    msg.textContent = r.created ? `새 수호대원 등록 완료! 환영해요, ${r.nick}` + (r.reborn ? ' (예전 계정은 관리자가 정리했어요)' : '') : `다시 만나서 반가워요, ${r.nick}!` + (r.cloud ? ' (온라인 기록을 불러왔어요)' : '');
     $('pass').value = '';
     setTimeout(() => { enterMenu(r.nick); if (r.created) openChar(); }, 600);
   } catch (err) { msg.textContent = '로그인 중 오류: ' + err.message; }
@@ -291,6 +336,65 @@ function enterMenu(nick) {
   player.rider.visible = false;
   if (Net.room) openOnline();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  updateLockBanner();
+  if (game.nick && Gate.nick !== game.nick) Gate.watchUser(game.nick);   // 🔐 임시보호·삭제·기록 삭제를 실시간으로 반영
+  if (!game.nick) return;
+  if (game.kick) { const k = game.kick; game.kick = null; forceLogout(k.msg, k.purge); return; }
+  if (wellness) wellness.roundEnded(700);
+}
+
+// ---------- 🔐 관리자 조치 반영 ----------
+// 랭킹 올리기: 이번 판 도중에 관리자 조치(임시보호·삭제)를 받았으면 올리지 않는다
+function submitBoard(...a) { if (game.kick) return; Net.submit(...a); }
+function forceLogout(msg, purge = false) {
+  const nick = game.nick;
+  Net.leaveRoom(); clearRemotes();
+  if (purge && nick) Save.deleteLocal(nick);
+  Save.logout(); game.nick = null; Gate.watchUser(null);
+  closePanels(); enterLogin();
+  notice('계정 안내', msg, { icon: '🛡' });
+}
+function onGateChange(kind) {
+  if (kind === 'lock') { updateLockBanner(); return; }
+  if (!game.nick || !Gate.user) return;
+  if (kind === 'wipe') { if (Gate.user.wipe && Save.wipeLocal(game.nick, Gate.user.wipe) && game.state === 'menu') refreshMenuInfo(); return; }
+  const u = Save.user(game.nick);
+  const deleted = !!Gate.user.deletedAt && (!u || (u.created || 0) < Gate.user.deletedAt);
+  const k = deleted ? { msg: '관리자가 이 계정을 삭제했어요. 새 닉네임으로 다시 시작해 주세요.', purge: true } : Gate.user.suspended ? { msg: SUSPEND_MSG } : null;
+  if (!k) return;
+  if (deleted) Save.freeze(game.nick);   // 지워진 계정이 이 기기에서 다시 서버로 올라가지 않게
+  if (game.state === 'menu' || game.state === 'login') forceLogout(k.msg, k.purge);
+  else game.kick = k;   // 달리는 중이면 이번 판이 끝난 뒤에 로그아웃
+}
+// ⛔ 게임 시작을 막아야 하는지 (쉬는 시간 · 관리자의 시작 제한)
+function startBlock() {
+  if (wellness && wellness.active) return { icon: '🌙', t: '지금은 쉬는 시간이에요', h: '쉬는 시간이 끝나면 다시 달릴 수 있어요.' };
+  const L = Gate.lockState();
+  if (L.locked) {
+    return { icon: '⛔', t: '지금은 게임을 시작할 수 없어요', h: L.until
+      ? `관리자 선생님이 게임 시작을 잠시 멈춰 두었어요.<br><b>${fmtClock(L.until)}</b>에 저절로 풀려요 (약 <b>${fmtLeft(L.left)}</b> 남음).`
+      : '관리자 선생님이 게임 시작을 잠시 멈춰 두었어요.<br>선생님이 풀어 주시면 다시 달릴 수 있어요!' };
+  }
+  return null;
+}
+function updateLockBanner() {
+  const el = $('lockBanner'); if (!el) return;
+  const L = Gate.lockState();
+  document.body.classList.toggle('start-locked', !!L.locked);
+  if (!L.locked) { el.classList.remove('show'); return; }
+  el.innerHTML = L.until
+    ? `⛔ 관리자 선생님이 게임 시작을 잠시 멈춰 두었어요 · ⏳ <b>${fmtLeft(L.left)}</b> 뒤(${fmtClock(L.until)}) 저절로 풀려요`
+    : '⛔ 관리자 선생님이 게임 시작을 잠시 멈춰 두었어요 · 선생님이 풀어 주시면 다시 달릴 수 있어요';
+  el.classList.add('show');
+}
+setInterval(() => { if (game.state === 'menu') updateLockBanner(); }, 1000);
+// 🌙 쉬는 시간이 시작될 때 화면 정리
+function onBreakShow() {
+  if (tutorial && tutorial.isOpen) tutorial.close();
+  if (admin && admin.isOpen) admin.close();
+  closePanels();
+  if (Net.room) { Net.leaveRoom(); clearRemotes(); }
+  syncTitleMusic();
 }
 
 function refreshMenuInfo() {
@@ -583,6 +687,7 @@ $('roomMapSel').addEventListener('change', () => { if (Net.isHost()) Net.setRoom
 $('roomCourseSel').addEventListener('change', () => { if (Net.isHost()) Net.setRoomOpts({ course: $('roomCourseSel').value }); $('roomCourseSel').blur(); });
 $('btnRoomStart').addEventListener('click', async () => {
   if (!Net.isHost()) { $('roomMsg').textContent = '방장만 경주를 시작할 수 있어요.'; return; }
+  const blk = startBlock(); if (blk) { notice(blk.t, blk.h, { icon: blk.icon }); return; }
   sfx.init(); $('roomMsg').textContent = '';
   const meta = Net.room.meta || {};
   // 🎲 매번 다르게면 방장이 여기서 코스를 하나 정해서 모두 같은 코스로 달려요
@@ -699,7 +804,8 @@ $('btnVs').addEventListener('click', () => {
 $('btnOnline').addEventListener('click', () => { sfx.init(); sfx.click(); openOnline(); });
 $('btnRank').addEventListener('click', () => { sfx.init(); openRank(); });
 $('btnChar').addEventListener('click', () => { sfx.init(); openChar(); });
-$('btnTutorial').addEventListener('click', () => { closePanels(); tutorial.open(); });
+$('btnTutorial').addEventListener('click', () => { closePanels(); tutorial.open(); syncTitleMusic(); });
+$('btnAdmin').addEventListener('click', () => { sfx.init(); closePanels(); admin.open(); });
 $('btnHelp').addEventListener('click', () => { sfx.init(); const on = $('helpPanel').classList.contains('show'); closePanels(); $('helpPanel').classList.toggle('show', !on); });
 $('btnMute').addEventListener('click', () => { sfx.init(); toggleMute(); });
 $('btnLogout').addEventListener('click', () => { Net.leaveRoom(); clearRemotes(); Save.logout(); game.nick = null; closePanels(); enterLogin(); });
@@ -767,6 +873,16 @@ function buildCps(R) {
 const EXPRESS_TEXT = '💧 보송보송 도전: 한 번도 안 빠지고 완주하면 배지!';
 
 function startRace(mode, rules) {
+  if (game.nick && Gate.user && Gate.user.suspended && !game.kick) game.kick = { msg: SUSPEND_MSG };
+  if (game.kick) { enterMenu(); return; }
+  const blk = startBlock();
+  if (blk) {
+    if (game.state !== 'menu') enterMenu();
+    notice(blk.t, blk.h, { icon: blk.icon }); sfx.warn();
+    return;
+  }
+  sfx.stopTitle(0.6);
+  if (wellness) wellness.raceStarted();
   closePanels(); showResultStage(false);
   for (const r of remotes.values()) r.emote = null;
   if (hudExtra) hudExtra.hideCard();
@@ -991,6 +1107,11 @@ function lapComplete() {
     const p = BANANA_POOL[Math.floor(Math.random() * BANANA_POOL.length)];
     items.addBanana(p[0] + (Math.random() - 0.5) * 4, p[1], p[2] + (Math.random() - 0.5) * 6, { life: Infinity });
   }
+  // 🌙 1시간 20분이 지났으면 이번 바퀴까지 점수를 저장하고 쉬어 간다
+  if ((wellness && wellness.isDue()) || game.kick) {
+    endEndless();
+    centerMsg('⏰ 오래 달렸어요!<small>이번 바퀴까지의 점수를 저장했어요 · 잠깐 쉬어 가요 🌙</small>', 2.6);
+  }
 }
 function endEndless() {
   if (game.state === 'finished') return;
@@ -999,7 +1120,7 @@ function endEndless() {
   chinatown.closeQuiz(true); player.hold = false; show('pause', false); game.paused = false;
   const score = endlessScore();
   const res = Save.addEndless(game.nick, { score, laps: game.laps, time: game.raceTime, shards: game.endlessShards, char: game.charId, map: MAPS[game.endlessCh].id });
-  Net.submit('endless', game.nick, score, { laps: game.laps, char: game.charId }, true);
+  submitBoard('endless', game.nick, score, { laps: game.laps, char: game.charId }, true);
   sfx.finish(); centerMsg(`🗼 오늘의 파도를 다 건넜어요!<small>등대가 ${score.toLocaleString()}점의 불빛을 기억할게요 ✨</small>`, 2.4);
   const id = game.raceId;
   setTimeout(() => { if (game.raceId === id) showResult({ endless: true, ok: true, score, res }); }, 1200);
@@ -1033,7 +1154,7 @@ function finishRace() {
   const t = Math.round(game.raceTime * 1000) / 1000;
   if (game.mode === 'online') Net.finish({ nick: game.nick, time: t, char: game.charId });
   const rec = Save.addRecord(game.nick, recKey(mapId, lay), { time: game.raceTime, mode: game.mode, express, falls: player.falls, char: game.charId });
-  Net.submit(boardKey(mapId, lay), game.nick, t, { char: game.charId });
+  submitBoard(boardKey(mapId, lay), game.nick, t, { char: game.charId });
   setTimeout(() => { if (game.raceId === id) showResult({ ok: true, time: game.finishTime, rec, express, place }); }, 1500);
 }
 function timeUp() {
@@ -1136,6 +1257,7 @@ function showResult(r) {
     let h = '<tr><th>순위</th><th>점수</th><th>바퀴</th><th>날짜</th></tr>';
     r.res.list.forEach((x, i) => { h += `<tr class="${i + 1 === r.res.rank ? 'hl' : ''}"><td>${medal[i] || i + 1}</td><td>${x.score.toLocaleString()}점</td><td>${x.laps}</td><td>${new Date(x.date).toLocaleDateString('ko-KR')}</td></tr>`; });
     $('resTable').innerHTML = h;
+    afterRound();
     return;
   }
   if (isStage) {
@@ -1192,6 +1314,12 @@ function showResult(r) {
   }
   $('resExtra').innerHTML = `<div class="res-course">🛣 코스: ${courseName(game.rules.layout)}</div>` + $('resExtra').innerHTML;
   if (game.mode === 'online') { $('resExtra').innerHTML += '<div id="onlineRes"></div>'; renderOnlineResults(); }
+  afterRound();
+}
+// 한 판이 끝난 뒤: 🌙 오래 했으면 쉬는 시간 · 🔐 관리자 조치가 있었으면 로그아웃
+function afterRound() {
+  if (game.kick) { const id = game.raceId; setTimeout(() => { if (game.raceId === id && game.state === 'finished' && !(wellness && wellness.active)) enterMenu(); }, 3000); return; }
+  if (wellness) wellness.roundEnded();
 }
 function renderOnlineResults() {
   const el = $('onlineRes'); if (!el || !Net.room) return;
@@ -2374,6 +2502,7 @@ window.__rift = {
   get sfx() { return sfx; }, get player() { return player; }, get monster() { return monster; },
   get world() { return world; }, get orbit() { return orbit; }, get ext() { return ext; }, get bots() { return bots; },
   get chinatown() { return chinatown; }, get items() { return items; },
+  get wellness() { return wellness; }, get admin() { return admin; }, Gate, syncTitleMusic,
   // 시험용: 화면 없이 경주를 빨리 돌린다
   restTick(n, dt = 1 / 60) { game.restHold = true; for (let i = 0; i < n && game.state === 'resting'; i++) { game.visualT += dt; updateRest(dt); } },
   sim(sec) { for (let i = 0; i < sec / FIXED && game.state === 'racing'; i++) { simStep(FIXED); handleMonsterEvents(); } },

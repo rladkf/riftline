@@ -11,6 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&family=Noto+Sans+KR:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css?v=12">
 <link rel="stylesheet" href="css/v2.css?v=12">
+<link rel="stylesheet" href="css/extra.css?v=12">
 <script type="importmap">
 {
   "imports": {
@@ -51,6 +52,7 @@
       <button type="submit" class="btn primary" id="loginBtn">로그인 / 시작하기</button>
       <p class="tiny" id="loginNote">처음 쓰는 닉네임이면 자동으로 계정이 만들어져요.</p>
     </form>
+    <button type="button" class="link-admin" id="btnAdminLogin">🔐 관리자 모드</button>
   </div>
 </section>
 
@@ -60,6 +62,7 @@
     <div class="logo">RIFTLINE<small>리프트라인 · 등대 수호대의 모험</small></div>
     <p class="welcome"><span id="myCharBadge" class="char-badge"></span> 어서 와요, <b id="welcomeNick"></b> 수호대원! <span id="bestLine"></span></p>
     <p class="menu-bao" id="menuBao"></p>
+    <div id="lockBanner" class="lock-banner"></div>
     <div class="menu-top">
       <label>🗺 맵 <select id="mapSel"></select></label>
       <label>🛣 코스 <select id="courseSel"></select></label>
@@ -105,6 +108,7 @@
       <button class="btn" id="btnTutorial">📖 이야기 · 튜토리얼</button>
       <button class="btn" id="btnHelp">🎮 조작법 · 규칙</button>
       <button class="btn" id="btnMute">🔊 소리 켜짐</button>
+      <button class="btn ghost" id="btnAdmin">🔐 관리자</button>
       <button class="btn ghost" id="btnLogout">로그아웃</button>
     </div>
   </div>
@@ -226,6 +230,7 @@
         <li>고리 와이어는 <kbd>E</kbd> 키로, <b>50m 안</b>에서만 걸려요. 유령에게 얼면 <kbd>Space</kbd> 연타!</li>
         <li>오른쪽 위 지도는 마우스로 <b>끌어서</b> 다른 곳을 둘러볼 수 있어요 (두 번 클릭하면 내 위치로).</li>
         <li>게임 중 <kbd>H</kbd> 또는 ❔ 버튼으로 조작법을 다시 볼 수 있어요.</li>
+        <li>🌙 <b>1시간 20분</b> 넘게 계속 하면, 하던 판이 끝난 뒤 <b>5분 쉬는 시간</b>(눈 운동·스트레칭)이 찾아와요.</li>
         <li>🥟 <kbd>B</kbd> 또는 왼쪽 위 🥟 버튼: 모아 둔 <b>셩지엔빠오</b>를 먹으며 쉬어요 (경주 시간 멈춤 · <b>한 경주에 한 번</b> · ⏱ 기록전은 🔥니트로·🚀부스터 보상 없음 · 온라인 대전 제외).</li>
       </ul>
     </div>
@@ -379,6 +384,7 @@
   </div>
 </section>
 
+<div id="musicChip">🎵 화면을 한 번 누르면 노을항 테마 음악이 흘러나와요</div>
 <div id="rotateHint">📱 휴대폰을 가로로 돌리면 더 넓게 보여요!</div>
 
 <section id="pause" class="screen dim">

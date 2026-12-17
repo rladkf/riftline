@@ -2,6 +2,7 @@
 // 온라인 서버가 켜져 있으면 같은 닉네임·비밀번호로 어느 기기에서든 이어서 할 수 있게 동기화한다.
 import { Net } from './net.js?v=12';
 import { isBad } from './filter.js?v=12';
+import { AStore, keyOf } from './adminstore.js?v=12';
 
 const KEY = 'riftline.save.v1';
 const TUT_KEY = 'riftline.tutorialSeen';
@@ -73,19 +74,41 @@ function mergeUser(local, cloud) {
   return u;
 }
 
-function sync(nick, u) { if (Net.enabled && u) Net.setUser(nick, clone(u)); }
+const frozen = new Set();   // 관리자가 지운 계정: 이 기기에서 서버로 다시 올리지 않는다
+function sync(nick, u) { if (Net.enabled && u && !frozen.has(nick)) Net.setUser(nick, clone(u)); }
+
+// 🔐 관리자 조치: 기록 삭제 표시(wipe = { 코스키 | 'endless' | '_all' : 지운 시각 })보다 먼저 세운 기록은 버린다
+export function applyWipe(u, wipe) {
+  if (!u || !wipe) return false;
+  let changed = false;
+  const keep = (list, ts) => { const before = (list || []).length; const out = (list || []).filter((r) => !(r && (r.date || 0) <= ts)); if (out.length !== before) changed = true; return out; };
+  for (const [k, ts] of Object.entries(wipe)) {
+    if (!ts) continue;
+    if (k === '_all') {
+      for (const rk of Object.keys(u.records || {})) u.records[rk] = keep(u.records[rk], ts);
+      u.endless = keep(u.endless, ts);
+    } else if (k === 'endless') u.endless = keep(u.endless, ts);
+    else if (u.records && u.records[k]) u.records[k] = keep(u.records[k], ts);
+  }
+  return changed;
+}
+export const SUSPEND_MSG = '🛡 이 계정은 지금 관리자에 의해 임시보호 조치 중이에요. 선생님께 여쭤 보세요.';
 
 export const Save = {
   async login(nick, pass) {
     nick = (nick || '').trim();
     const e1 = validateNick(nick); if (e1) return { ok: false, msg: e1 };
     const e2 = validatePass(pass); if (e2) return { ok: false, msg: e2 };
+    const acc = await this.access(nick);   // 관리자가 지운 계정이면 이 기기의 옛 기록도 정리된다
     const d = load();
     let local = d.users[nick] || null;
     let cloud = null;
     if (Net.enabled) { try { cloud = await Net.getUser(nick); } catch (e) { console.warn(e); } }
+    if (cloud && acc.deletedAt && (cloud.created || 0) < acc.deletedAt) cloud = null;
     if (cloud && cloud.salt && cloud.hash) {
       if (cloud.hash !== await hash(cloud.salt, pass)) return { ok: false, msg: '비밀번호가 맞지 않아요. (온라인 계정)' };
+      if (acc.suspended) return { ok: false, msg: SUSPEND_MSG };
+      applyWipe(cloud, acc.wipe);
       const sameOwner = local && local.hash === cloud.hash;
       d.users[nick] = mergeUser(sameOwner ? local : null, cloud);
       d.current = nick; save(d); sync(nick, d.users[nick]);
@@ -93,19 +116,39 @@ export const Save = {
     }
     if (local) {
       if (local.hash !== await hash(local.salt, pass)) return { ok: false, msg: '비밀번호가 맞지 않아요.' };
+      if (acc.suspended) return { ok: false, msg: SUSPEND_MSG };
       d.current = nick; save(d); sync(nick, local);
       return { ok: true, created: false, nick };
     }
     // 10. 새 계정을 만들 때: 비속어·선정적·폭력적인 말이 들어간 닉네임·비밀번호는 안 돼요
+    if (acc.suspended) return { ok: false, msg: '🛡 이 닉네임은 지금 쓸 수 없어요. 다른 닉네임으로 해 주세요.' };
     if (isBad(nick)) return { ok: false, msg: '🚫 이 닉네임은 쓸 수 없어요. 바르고 고운 이름으로 지어 주세요.' };
     if (isBad(pass)) return { ok: false, msg: '🚫 비밀번호에 쓸 수 없는 말이 들어 있어요. 다른 비밀번호로 해 주세요.' };
     const salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    frozen.delete(nick);
     d.users[nick] = { salt, hash: await hash(salt, pass), created: Date.now(), records: {}, badges: {}, stages: {}, endless: [], char: 'lupi' };
     d.current = nick;
     if (!save(d)) return { ok: false, msg: '브라우저 저장소를 쓸 수 없어요. (시크릿 모드인지 확인해 주세요)' };
     sync(nick, d.users[nick]);
-    return { ok: true, created: true, nick };
+    return { ok: true, created: true, nick, reborn: !!acc.purged };
   },
+  // 🔐 관리자 조치 확인: { deletedAt, suspended, wipe, purged(이 기기의 옛 계정을 지웠는지) }
+  async access(nick) {
+    const k = keyOf(nick);
+    let del = null, sus = null, wipe = null;
+    try { [del, sus, wipe] = await Promise.all([AStore.get('deleted/' + k), AStore.get('suspend/' + k), AStore.get('recwipe/' + k)]); }
+    catch (e) { console.warn('관리자 정보 확인 실패', e); }
+    const d = load(); const u = d.users[nick];
+    let purged = false;
+    if (del && u && (u.created || 0) < del) { delete d.users[nick]; if (d.current === nick) d.current = null; save(d); purged = true; }
+    else if (wipe && u && applyWipe(u, wipe)) save(d);
+    return { deletedAt: del || null, suspended: sus || null, wipe: wipe || null, purged };
+  },
+  // 관리자 모드용 (이 브라우저에 저장된 계정)
+  allLocal() { return clone(load().users); },
+  deleteLocal(nick) { const d = load(); if (!d.users[nick]) return false; delete d.users[nick]; if (d.current === nick) d.current = null; save(d); return true; },
+  wipeLocal(nick, wipe) { const d = load(); const u = d.users[nick]; if (!u) return false; const ch = applyWipe(u, wipe); if (ch) save(d); return ch; },
+  freeze(nick) { if (nick) frozen.add(nick); },
   current() { const d = load(); return d.current && d.users[d.current] ? d.current : null; },
   logout() { const d = load(); d.current = null; save(d); },
   user(nick) { return load().users[nick] || null; },
